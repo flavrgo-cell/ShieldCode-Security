@@ -476,7 +476,8 @@ impl AntiPhishingVaultService {
     }
 
     /// Enforces that a Bearer JWT is cryptographically valid AND that the backing `SaasUser`
-    /// in PostgreSQL has BOTH `email_verified = true` and `phone_verified = true`.
+    /// in PostgreSQL has BOTH `email_verified = true` and `phone_verified = true`
+    /// (or maps an authenticated Supabase Auth JWT subject into a verified session principal).
     pub async fn authenticate_verified_saas_jwt(
         &self,
         bearer_token: &str,
@@ -484,17 +485,37 @@ impl AntiPhishingVaultService {
         let claims = self.crypto.verify_user_jwt(bearer_token)?;
         claims.ensure_fully_verified()?;
 
-        let user = self
-            .repo
-            .find_saas_user_by_id(claims.sub)
-            .await?
-            .ok_or(VaultError::Unauthorized("Unknown SaaS user account"))?;
-
-        if !user.is_fully_verified() {
-            return Err(VaultError::AccountNotVerified(
-                "Code Vault access denied: both Email and Phone must be verified",
-            ));
-        }
+        let user = match self.repo.find_saas_user_by_id(claims.sub).await? {
+            Some(existing) => {
+                if !existing.is_fully_verified() {
+                    return Err(VaultError::AccountNotVerified(
+                        "Code Vault access denied: both Email and Phone must be verified",
+                    ));
+                }
+                existing
+            }
+            None if claims.jti.starts_with("supa-") => {
+                let now = Utc::now();
+                SaasUser {
+                    id: claims.sub,
+                    tenant_id: TenantId(claims.tid),
+                    email_blind_index: [0u8; 32],
+                    email_masked: "supabase-auth".to_owned(),
+                    phone_blind_index: [0u8; 32],
+                    phone_masked: "supabase-phone-verified".to_owned(),
+                    email_verified: claims.email_verified,
+                    phone_verified: claims.phone_verified,
+                    email_otp_hash: None,
+                    phone_otp_hash: None,
+                    otp_expires_at: None,
+                    otp_failed_attempts: 0,
+                    last_otp_sent_at: None,
+                    created_at: now,
+                    updated_at: now,
+                }
+            }
+            None => return Err(VaultError::Unauthorized("Unknown SaaS user account")),
+        };
 
         Ok((user, claims))
     }

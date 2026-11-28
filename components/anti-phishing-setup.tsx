@@ -11,17 +11,83 @@ import {
   CheckCircle2,
   KeyRound,
   ExternalLink,
+  ShieldCheck,
   ShieldAlert,
   Landmark,
   CreditCard,
   Truck,
   Globe,
+  type LucideIcon,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";
 
 type PhoneTxCategory = "edahabia" | "banking" | "financial" | "delivery" | "all";
+
+interface ScenarioOption {
+  id: PhoneTxCategory;
+  icon: LucideIcon;
+  ar: string;
+  en: string;
+  smsAr: (code: string) => string;
+  smsEn: (code: string) => string;
+}
+
+const SCENARIO_OPTIONS: readonly ScenarioOption[] = [
+  {
+    id: "edahabia",
+    icon: CreditCard,
+    ar: "البطاقة الذهبية",
+    en: "Edahabia",
+    smsAr: (code) =>
+      `بريد الجزائر (الذهبية •••• 4821) مختومة بالرمز [${code}]: عملية دفع بمبلغ 8,500 د.ج. رمز التحقق OTP: 619402.`,
+    smsEn: (code) =>
+      `Algérie Poste Edahabia (•••• 4821) stamped with [${code}]: 8,500 DZD payment. Auth OTP: 619402.`,
+  },
+  {
+    id: "banking",
+    icon: Landmark,
+    ar: "بنكية وتحويلات",
+    en: "Banking",
+    smsAr: (code) =>
+      `معاملة بنكية مختومة بالرمز [${code}]: تحويل مبلغ 45,000 د.ج. رمز التحقق OTP: 849201.`,
+    smsEn: (code) =>
+      `Banking transfer stamped with [${code}]: 45,000 DZD transfer initiated. Auth OTP: 849201.`,
+  },
+  {
+    id: "financial",
+    icon: CreditCard,
+    ar: "مالية وفواتير",
+    en: "Finance",
+    smsAr: (code) =>
+      `معاملة مالية ودفع فاتورة مختومة بالرمز [${code}]: تسديد 12,500 د.ج. كود التأكيد: 849201.`,
+    smsEn: (code) =>
+      `Financial payment stamped with [${code}]: 12,500 DZD bill settlement. Auth OTP: 849201.`,
+  },
+  {
+    id: "delivery",
+    icon: Truck,
+    ar: "توصيل وتسوق",
+    en: "Delivery",
+    smsAr: (code) =>
+      `إشعار توصيل وطلب مختوم بالرمز [${code}]: شحنتك في الطريق للاستلام. كود التسليم: 849201.`,
+    smsEn: (code) =>
+      `Delivery & order update stamped with [${code}]: Package out for delivery. Code: 849201.`,
+  },
+  {
+    id: "all",
+    icon: Globe,
+    ar: "كافة المعاملات",
+    en: "All",
+    smsAr: (code) =>
+      `معاملة رسمية شاملة مختومة بالرمز [${code}]: توثيق حسابك ومعاملاتك. رمز التحقق: 849201.`,
+    smsEn: (code) =>
+      `Official transaction stamped with [${code}]: Universal account verification OTP: 849201.`,
+  },
+];
+
+const SAMPLE_CODES = ["Algeria34", "Safe77", "Atlas99", "Baridi88", "Dinar55"] as const;
 
 export const AntiPhishingSetup = React.memo(function AntiPhishingSetup() {
   const { locale } = useI18n();
@@ -31,7 +97,14 @@ export const AntiPhishingSetup = React.memo(function AntiPhishingSetup() {
   const [pulseKey, setPulseKey] = useState(0);
   const badgeRef = useRef<HTMLSpanElement | null>(null);
 
-  const displayCode = code.trim() || (locale === "ar" ? "رمزك_هنا" : "YourCode");
+  const isAr = locale === "ar";
+  const displayCode = code.trim() || (isAr ? "رمزك_هنا" : "YourCode");
+  const activeScenario =
+    SCENARIO_OPTIONS.find((item) => item.id === category) ?? SCENARIO_OPTIONS[0];
+  const smsMessageText = isAr
+    ? activeScenario.smsAr(displayCode)
+    : activeScenario.smsEn(displayCode);
+  const secureTestHref = `/go/demoAppleSecureLink001?word=${encodeURIComponent(displayCode)}`;
 
   useEffect(() => {
     const el = badgeRef.current;
@@ -43,91 +116,51 @@ export const AntiPhishingSetup = React.memo(function AntiPhishingSetup() {
       return;
     }
     el.animate(
-      [
-        {
-          transform: "scale(0.88)",
-          boxShadow: "0 0 0 0 rgba(20, 184, 166, 0)",
-        },
-        {
-          transform: "scale(1.14)",
-          boxShadow: "0 0 24px 6px rgba(6, 182, 212, 0.55)",
-        },
-        {
-          transform: "scale(1)",
-          boxShadow: "0 0 12px 2px rgba(20, 184, 166, 0.35)",
-        },
-      ],
+      [{ transform: "scale(0.95)" }, { transform: "scale(1)" }],
       {
-        duration: 360,
-        easing: "cubic-bezier(0.34, 1.56, 0.64, 1)",
+        duration: 200,
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
       }
     );
   }, [pulseKey, category]);
 
   const handleCodeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const next = e.target.value.slice(0, 20);
-    setCode(next);
+    setCode(e.target.value.slice(0, 20));
     setPulseKey((k) => k + 1);
   };
 
   const handleRandomCode = () => {
-    const samples = ["Algeria34", "Safe77", "Atlas99", "Baridi88", "Dinar55"];
-    const pick = samples[Math.floor(Math.random() * samples.length)];
+    const pick = SAMPLE_CODES[Math.floor(Math.random() * SAMPLE_CODES.length)];
     setCode(pick);
     setPulseKey((k) => k + 1);
   };
 
-  const getSmsMessageText = () => {
-    if (locale === "ar") {
-      switch (category) {
-        case "edahabia":
-          return `بريد الجزائر (الذهبية •••• 4821) مختومة بالرمز [${displayCode}]: عملية دفع بمبلغ 8,500 د.ج. رمز التحقق OTP: 619402.`;
-        case "banking":
-          return `معاملة بنكية مختومة بالرمز [${displayCode}]: تحويل مبلغ 45,000 د.ج. رمز التحقق OTP: 849201.`;
-        case "financial":
-          return `معاملة مالية ودفع فاتورة مختومة بالرمز [${displayCode}]: تسديد 12,500 د.ج. كود التأكيد: 849201.`;
-        case "delivery":
-          return `إشعار توصيل وطلب مختوم بالرمز [${displayCode}]: شحنتك في الطريق للاستلام. كود التسليم: 849201.`;
-        default:
-          return `معاملة رسمية شاملة مختومة بالرمز [${displayCode}]: توثيق حسابك ومعاملاتك. رمز التحقق: 849201.`;
-      }
-    } else {
-      switch (category) {
-        case "edahabia":
-          return `Algérie Poste Edahabia (•••• 4821) stamped with [${displayCode}]: 8,500 DZD payment. Auth OTP: 619402.`;
-        case "banking":
-          return `Banking transfer stamped with [${displayCode}]: 45,000 DZD transfer initiated. Auth OTP: 849201.`;
-        case "financial":
-          return `Financial payment stamped with [${displayCode}]: 12,500 DZD bill settlement. Auth OTP: 849201.`;
-        case "delivery":
-          return `Delivery & order update stamped with [${displayCode}]: Package out for delivery. Code: 849201.`;
-        default:
-          return `Official transaction stamped with [${displayCode}]: Universal account verification OTP: 849201.`;
-      }
-    }
-  };
-
   return (
-    <section className="w-full py-12 px-4 sm:px-6 bg-gradient-to-b from-slate-950 via-teal-950/30 to-slate-950 text-slate-100">
+    <section className="w-full py-10 px-4 sm:px-6 text-[#0b1e23] dark:text-[#ecfeff]">
       <div className="mx-auto max-w-4xl">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
-          {/* ================================================================
-              1. مكان إدخال الكود وخيارات المعاملات الشاملة
-          ================================================================ */}
-          <div className="md:col-span-6 space-y-4 rounded-3xl border border-teal-500/30 bg-slate-900/95 p-6 shadow-xl">
-            <div className="flex items-center justify-between">
-              <label
-                htmlFor="live-phone-sim-input"
-                className="flex items-center gap-2 text-base font-extrabold text-white"
-              >
-                <KeyRound className="h-5 w-5 text-teal-400" />
-                <span>
-                  {locale === "ar"
-                    ? "رمز الأمان الشامل (للبنوك، المالية، التوصيل وكل المعاملات)"
-                    : "Universal Security Code (Banking, Finance, Delivery & All)"}
-                </span>
-              </label>
-              <span className="font-mono text-xs font-bold text-teal-400">
+          {/* 1. Control Panel */}
+          <div className="md:col-span-6 rounded-3xl border border-[#cbe8e5] dark:border-[#133c48] bg-white/95 dark:bg-[#061820]/95 p-6 shadow-retina-card space-y-5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <label
+                  htmlFor="live-phone-sim-input"
+                  className="flex items-center gap-2 text-base font-bold text-[#0b1e23] dark:text-[#ecfeff]"
+                >
+                  <KeyRound className="h-4 w-4 shrink-0 text-[#0d9488] dark:text-[#14b8a6]" />
+                  <span>
+                    {isAr
+                      ? "محاكي رمز الأمان في رسائل SMS"
+                      : "Live SMS Security Code Simulator"}
+                  </span>
+                </label>
+                <p className="text-xs text-[#47656b] dark:text-[#94b8be]">
+                  {isAr
+                    ? "اكتب كلمتك السرية واختر نوع المعاملة لمعاينة ختم الحماية والرابط الآمن مباشرة."
+                    : "Type your secret code and pick a transaction type to preview the live SMS stamp and secure link."}
+                </p>
+              </div>
+              <span className="shrink-0 font-mono text-xs font-bold text-[#0d9488] dark:text-[#14b8a6]">
                 {code.length}/20
               </span>
             </div>
@@ -138,212 +171,157 @@ export const AntiPhishingSetup = React.memo(function AntiPhishingSetup() {
                 type="text"
                 value={code}
                 onChange={handleCodeChange}
-                placeholder={
-                  locale === "ar" ? "اكتب رمزك هنا..." : "Type your code here..."
-                }
-                className="h-14 rounded-2xl border-2 border-teal-500/50 bg-slate-950 px-4 pe-24 font-mono text-lg font-extrabold text-cyan-300 placeholder:text-slate-600 focus-visible:border-teal-400 focus-visible:ring-teal-500/30"
+                placeholder={isAr ? "اكتب رمزك هنا..." : "Type your code here..."}
+                className="h-12 rounded-xl border border-[#cbe8e5] dark:border-[#133c48] bg-[#f4fbfa] dark:bg-[#020c12] px-4 pe-24 font-mono text-base font-bold text-[#0d9488] dark:text-[#22d3ee] placeholder:text-[#47656b]/60 dark:placeholder:text-[#94b8be]/50 focus-visible:border-[#0d9488] dark:focus-visible:border-[#14b8a6]"
               />
               <Button
                 type="button"
                 size="sm"
                 variant="ghost"
                 onClick={handleRandomCode}
-                className="absolute end-2 top-1/2 -translate-y-1/2 h-9 rounded-xl bg-teal-500/15 px-3 text-xs font-bold text-teal-300 hover:bg-teal-500/25 hover:text-white"
+                className="absolute end-1.5 top-1/2 -translate-y-1/2 min-h-[36px] rounded-lg bg-[#e6f7f5] dark:bg-[#0b2630] px-3 text-xs font-bold text-[#0d9488] dark:text-[#22d3ee] hover:bg-[#cbe8e5] dark:hover:bg-[#133c48]"
               >
                 <Sparkles className="h-3.5 w-3.5 me-1" />
-                {locale === "ar" ? "تلقائي" : "Auto"}
+                {isAr ? "تلقائي" : "Auto"}
               </Button>
             </div>
 
-            {/* Universal Category Selector Pills */}
-            <div className="space-y-1.5">
-              <span className="text-[11px] font-bold text-slate-400 block">
-                {locale === "ar"
-                  ? "اختر نوع المعاملة لمحاكاتها على شاشة الهاتف:"
-                  : "Select transaction type to simulate on phone:"}
+            {/* Uniform 5-Pill Scenario Strip */}
+            <div className="space-y-2">
+              <span className="block text-xs font-medium text-[#47656b] dark:text-[#94b8be]">
+                {isAr ? "نوع المعاملة:" : "Transaction scenario:"}
               </span>
-              <div className="grid grid-cols-2 gap-1.5">
-                {[
-                  {
-                    id: "edahabia" as PhoneTxCategory,
-                    icon: CreditCard,
-                    ar: "البطاقة الذهبية (بريد الجزائر)",
-                    en: "Edahabia Postal Card",
-                  },
-                  {
-                    id: "banking" as PhoneTxCategory,
-                    icon: Landmark,
-                    ar: "بنكية وتحويلات",
-                    en: "Banking & Transfers",
-                  },
-                  {
-                    id: "financial" as PhoneTxCategory,
-                    icon: CreditCard,
-                    ar: "مالية وفواتير",
-                    en: "Finance & Bills",
-                  },
-                  {
-                    id: "delivery" as PhoneTxCategory,
-                    icon: Truck,
-                    ar: "توصيل وتسوق",
-                    en: "Delivery & Orders",
-                  },
-                  {
-                    id: "all" as PhoneTxCategory,
-                    icon: Globe,
-                    ar: "كافة المعاملات",
-                    en: "All Transactions",
-                  },
-                ].map((item) => {
+              <div className="flex flex-wrap gap-1.5">
+                {SCENARIO_OPTIONS.map((item) => {
                   const Icon = item.icon;
                   const active = category === item.id;
-                  const spanTwo = item.id === "edahabia";
                   return (
                     <button
                       key={item.id}
                       type="button"
+                      aria-pressed={active}
                       onClick={() => setCategory(item.id)}
-                      className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-colors duration-200 border ${
-                        spanTwo ? "col-span-2" : ""
-                      } ${
+                      className={`inline-flex min-h-[44px] sm:min-h-[38px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold border transition-colors duration-200 ${
                         active
-                          ? item.id === "edahabia"
-                            ? "bg-amber-400/20 border-amber-400 text-amber-200 shadow-sm"
-                            : "bg-teal-500/25 border-teal-400 text-cyan-200 shadow-sm"
-                          : "bg-slate-950/60 border-slate-800 text-slate-400 hover:text-slate-200"
+                          ? "bg-[#e6f7f5] dark:bg-[#0b2630] border-[#0d9488] dark:border-[#14b8a6] text-[#0b1e23] dark:text-[#ecfeff]"
+                          : "bg-[#f4fbfa] dark:bg-[#020c12] border-[#cbe8e5] dark:border-[#133c48] text-[#47656b] dark:text-[#94b8be] hover:text-[#0b1e23] dark:hover:text-[#ecfeff]"
                       }`}
                     >
-                      <Icon
-                        className={`h-3.5 w-3.5 shrink-0 ${
-                          item.id === "edahabia" ? "text-amber-400" : "text-teal-400"
-                        }`}
-                      />
-                      <span className="truncate">
-                        {locale === "ar" ? item.ar : item.en}
-                      </span>
+                      <Icon className="h-3.5 w-3.5 shrink-0 text-[#0d9488] dark:text-[#14b8a6]" />
+                      <span>{isAr ? item.ar : item.en}</span>
                     </button>
                   );
                 })}
               </div>
             </div>
 
-            {/* Option Toggle: Secure Interstitial Link Wrapper */}
-            <div className="rounded-2xl border border-cyan-500/30 bg-cyan-950/30 p-3.5 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-xs font-bold text-cyan-300">
-                  <ShieldAlert className="h-4 w-4 text-cyan-400 shrink-0" />
-                  {locale === "ar"
-                    ? "خيار حماية الروابط (Secure Link Wrapper)"
-                    : "Secure Link Wrapper Option"}
+            {/* Distilled Secure Link Action Row */}
+            <div className="pt-4 border-t border-[#cbe8e5] dark:border-[#133c48] flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                aria-pressed={secureLinkEnabled}
+                onClick={() => setSecureLinkEnabled((v) => !v)}
+                className={`inline-flex min-h-[44px] sm:min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors duration-200 ${
+                  secureLinkEnabled
+                    ? "bg-[#e6f7f5] dark:bg-[#0b2630] border-[#0d9488] dark:border-[#14b8a6] text-[#0b1e23] dark:text-[#ecfeff]"
+                    : "bg-[#f4fbfa] dark:bg-[#020c12] border-[#cbe8e5] dark:border-[#133c48] text-[#47656b] dark:text-[#94b8be]"
+                }`}
+              >
+                {secureLinkEnabled ? (
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#0d9488] dark:text-[#14b8a6]" />
+                ) : (
+                  <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#47656b] dark:text-[#94b8be]" />
+                )}
+                <span>
+                  {isAr
+                    ? secureLinkEnabled
+                      ? "حماية الروابط: مفعّل"
+                      : "حماية الروابط: معطّل"
+                    : secureLinkEnabled
+                      ? "Link Guard: On"
+                      : "Link Guard: Off"}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setSecureLinkEnabled((v) => !v)}
-                  className={`rounded-full px-3 py-1 text-[11px] font-extrabold transition-colors duration-200 ${
-                    secureLinkEnabled
-                      ? "bg-teal-500 text-slate-950 shadow-[0_0_12px_rgba(20,184,166,0.5)]"
-                      : "bg-slate-800 text-slate-400"
-                  }`}
-                >
-                  {secureLinkEnabled
-                    ? locale === "ar"
-                      ? "مفعّل ✓"
-                      : "Enabled ✓"
-                    : locale === "ar"
-                    ? "معطّل ✕"
-                    : "Disabled ✕"}
-                </button>
-              </div>
-              <p className="text-[11px] text-slate-300 leading-relaxed">
-                {locale === "ar"
-                  ? "يحمي جميع الروابط البنكية والمالية والتجارية والخدمية بعرض كلمتك السرية قبل التحويل للموقع الرسمي."
-                  : "Protects all banking, financial, delivery, and general links by displaying your secret word before redirecting."}
-              </p>
+              </button>
+
               {secureLinkEnabled && (
                 <Link
-                  href={`/go/demoAppleSecureLink001?word=${encodeURIComponent(displayCode)}`}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-300 hover:text-white underline underline-offset-4 transition-colors"
+                  href={secureTestHref}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-teal-700 hover:bg-teal-600 px-4 py-2 text-xs font-bold text-white transition-colors duration-200"
                 >
                   <span>
-                    {locale === "ar"
-                      ? `تجربة الرابط الآمن بكلمتك [${displayCode}] الآن`
-                      : `Test Secure Link with [${displayCode}] now`}
+                    {isAr ? `اختبار /go بكلمة [${displayCode}]` : `Test /go with [${displayCode}]`}
                   </span>
-                  <ExternalLink className="h-3 w-3" />
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                 </Link>
               )}
             </div>
           </div>
 
-          {/* ================================================================
-              2. شاشة الهاتف النقال (Mobile Phone Screen)
-          ================================================================ */}
+          {/* 2. Mobile Phone Screen Preview */}
           <div className="md:col-span-6 flex justify-center">
             <div
               dir="ltr"
-              className="w-full max-w-[320px] rounded-[44px] border-[6px] border-slate-800 bg-slate-950 p-4 shadow-[0_20px_60px_rgba(20,184,166,0.2)] ring-1 ring-teal-500/30"
+              className="w-full max-w-[320px] rounded-3xl border-2 border-[#133c48] bg-[#020c12] p-4 shadow-retina-glass text-[#ecfeff]"
             >
-              {/* Phone Dynamic Island & Status Bar */}
-              <div className="flex items-center justify-between px-3 pt-1 pb-3 text-[11px] font-semibold text-slate-300">
+              {/* Status Bar */}
+              <div className="flex items-center justify-between px-3 pt-1 pb-3 text-xs font-semibold text-[#94b8be]">
                 <span>9:41</span>
-                <div className="h-4 w-24 rounded-full bg-black border border-slate-800" />
+                <div className="h-4 w-24 rounded-full bg-[#061820] border border-[#133c48]" />
                 <div className="flex items-center gap-1.5">
                   <Signal className="h-3 w-3" />
                   <Wifi className="h-3 w-3" />
-                  <BatteryCharging className="h-3.5 w-3.5 text-teal-400" />
+                  <BatteryCharging className="h-3.5 w-3.5 text-[#14b8a6]" />
                 </div>
               </div>
 
-              {/* Phone SMS Sender Header */}
-              <div className="flex items-center gap-2.5 border-b border-slate-800/90 pb-3 px-2">
-                <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-500 to-cyan-600 text-white shadow-md">
+              {/* SMS Sender Header */}
+              <div className="flex items-center gap-2.5 border-b border-[#133c48] pb-3 px-2">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#0b2630] border border-[#133c48] text-[#22d3ee]">
                   <Smartphone className="h-4 w-4" />
                 </div>
-                <div className="text-left">
-                  <p className="text-xs font-extrabold text-white">
+                <div className="text-left min-w-0">
+                  <p className="text-xs font-bold text-[#ecfeff] truncate">
                     ShieldCode Universal SMS
                   </p>
-                  <p className="text-[10px] text-teal-400 font-medium">
-                    ● Banking • Finance • Delivery • All
+                  <p className="text-xs text-[#94b8be] truncate">
+                    Banking • Finance • Delivery
                   </p>
                 </div>
               </div>
 
               {/* SMS Conversation Body */}
               <div className="py-5 px-2 space-y-3 min-h-[210px] flex flex-col justify-center">
-                <div className="text-center text-[10px] text-slate-500">
+                <div className="text-center text-xs text-[#94b8be]">
                   Today • 9:41 AM
                 </div>
 
-                <div className="rounded-2xl rounded-tl-sm border border-teal-500/40 bg-slate-900/95 p-4 text-left text-xs leading-relaxed text-slate-100 shadow-lg">
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-teal-400">
-                      {locale === "ar" ? "رمز الأمان الشامل:" : "Universal Code:"}
+                <div className="rounded-2xl rounded-tl-sm border border-[#133c48] bg-[#061820] p-4 text-left text-xs leading-relaxed text-[#ecfeff]">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#14b8a6]">
+                      {isAr ? "رمز الأمان:" : "Security Code:"}
                     </span>
                     <span
                       ref={badgeRef}
-                      className="inline-flex items-center rounded-xl bg-gradient-to-r from-teal-500 to-cyan-500 px-2.5 py-1 font-mono text-xs font-extrabold text-white shadow-md ring-2 ring-cyan-300/60"
+                      className="inline-flex items-center rounded-lg bg-teal-700 px-2.5 py-0.5 font-mono text-xs font-bold text-white"
                     >
                       [{displayCode}]
                     </span>
                   </div>
 
-                  <p className="text-slate-200">{getSmsMessageText()}</p>
+                  <p className="text-[#ecfeff]/90">{smsMessageText}</p>
 
-                  {/* Intercepted Secure Link inside the SMS (when option enabled) */}
                   {secureLinkEnabled && (
-                    <div className="mt-2 pt-2 border-t border-slate-800">
-                      <p className="text-[10px] text-slate-400 mb-1">
-                        {locale === "ar"
-                          ? "رابط المعاملة المحمي بالوسيط الآمن:"
-                          : "Protected Transaction Link:"}
-                      </p>
+                    <div className="mt-2.5 pt-2.5 border-t border-[#133c48]">
                       <Link
-                        href={`/go/demoAppleSecureLink001?word=${encodeURIComponent(displayCode)}`}
-                        className="inline-flex items-center gap-1 rounded-lg bg-teal-950/80 border border-teal-500/50 px-2 py-1 text-[11px] font-mono text-cyan-300 hover:bg-teal-900/90 hover:text-white transition-colors duration-200 underline decoration-cyan-400/60 max-w-full"
-                        title="اضغط لتجربة صفحة التحقق الآمنة /go/:hash"
+                        href={secureTestHref}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#020c12] border border-[#133c48] px-2.5 py-1.5 text-xs font-mono text-[#22d3ee] hover:border-[#14b8a6] hover:text-[#ecfeff] transition-colors duration-200 max-w-full"
+                        title={
+                          isAr
+                            ? "اضغط لتجربة صفحة التحقق الآمنة /go/:hash"
+                            : "Click to test /go/:hash interstitial verification"
+                        }
                       >
-                        <ExternalLink className="h-3 w-3 shrink-0 text-teal-400" />
+                        <ExternalLink className="h-3 w-3 shrink-0 text-[#14b8a6]" />
                         <span className="truncate">
                           https://shieldcode.dz/go/demoAppleSecureLink001
                         </span>
@@ -351,19 +329,19 @@ export const AntiPhishingSetup = React.memo(function AntiPhishingSetup() {
                     </div>
                   )}
 
-                  <div className="mt-2.5 flex items-center gap-1.5 text-[10px] font-bold text-teal-400">
+                  <div className="mt-2.5 flex items-center gap-1.5 text-xs font-bold text-[#14b8a6]">
                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                     <span>
-                      {locale === "ar"
-                        ? "يحمي البنوك، المالية، التوصيل وكل معاملاتك"
-                        : "Protects banking, finance, delivery & all transactions"}
+                      {isAr
+                        ? "مختوم برمز الأمان الشامل"
+                        : "Verified with your universal security code"}
                     </span>
                   </div>
                 </div>
               </div>
 
               {/* Home Indicator Bar */}
-              <div className="mx-auto mt-2 h-1 w-28 rounded-full bg-slate-700" />
+              <div className="mx-auto mt-2 h-1 w-28 rounded-full bg-[#133c48]" />
             </div>
           </div>
         </div>

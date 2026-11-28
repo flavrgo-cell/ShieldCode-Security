@@ -2,16 +2,16 @@ import { Toaster } from "sonner";
 import { AuthGatePortal } from "@/components/auth/auth-gate-portal";
 
 export const metadata = {
-  title: "ShieldCode • Verified Access",
+  title: "تسجيل الدخول • Sign In",
   description:
-    "Authenticate with verified Email and Algerian Mobile (+213) OTP credentials.",
+    "سجّل الدخول إلى منصة ShieldCode DZ بالبريد الإلكتروني ورمز التحقق عبر Supabase Auth.",
 };
 
 export default function LoginPage() {
   return (
     <>
       <Toaster position="top-right" richColors />
-      <AuthGatePortal />
+      <AuthGatePortal initialMode="login" />
     </>
   );
 }

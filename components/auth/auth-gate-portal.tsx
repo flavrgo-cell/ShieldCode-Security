@@ -1,120 +1,141 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
   CheckCircle2,
+  Clock,
   Eye,
   EyeOff,
   Loader2,
   Mail,
+  RefreshCw,
   ShieldCheck,
-  Smartphone,
-  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n";
+import { toAsciiDigits } from "@/lib/edahabia";
+import { signInWithGoogleOAuth } from "@/lib/supabase/client";
 
 type GateStep = "register" | "verify-otp";
 type AuthMode = "signup" | "login";
 
-interface RegistrationMeta {
-  userId: string;
+interface PendingVerificationMeta {
+  email: string;
   emailMasked: string;
-  phoneMasked: string;
-  sandboxEmailOtp: string;
-  sandboxPhoneOtp: string;
+  mode: "signup" | "login_otp";
 }
 
 const COPY = {
   ar: {
-    badge: "منصة محمية بنظام التحقق المزدوج (القانون 18-07)",
-    titleRegister: "إنشاء حساب",
+    badge: "منصة محمية بتوثيق البريد الإلكتروني (Supabase Auth)",
+    step1LabelSignup: "الخطوة 1 من 2: بيانات الحساب",
+    step1LabelLogin: "الخطوة 1 من 2: تسجيل الدخول",
+    step2Label: "الخطوة 2 من 2: تأكيد رمز البريد الإلكتروني",
+    timeEstimate: "~30 ثانية",
+    ahaValueProp:
+      "وثّق بريدك الإلكتروني لتفعيل كلمتك السرية الموحدة لحماية البطاقة الذهبية وبريدي موب و16 بنكاً جزائرياً.",
+    titleRegister: "إنشاء حساب جديد",
     titleLogin: "تسجيل الدخول",
-    subtitleRegister:
-      "لأسباب أمنية، يتطلب الوصول إلى خدمات الحماية توثيق البريد الإلكتروني ورقم الهاتف الجزائري (+213).",
-    titleOtp: "تأكيد رموز التحقق (OTP)",
+    titleOtp: "تأكيد رمز البريد الإلكتروني",
     subtitleOtp:
-      "أدخل الرمزين المكونين من 6 أرقام المرسلين إلى بريدك وهاتفك لتفعيل جلستك الآمنة.",
+      "أدخل الرمز الفعلي المكون من 6 أرقام المرسل إلى بريدك الإلكتروني لإكمال التحقق.",
     nameLabel: "الاسم الكامل",
-    namePlaceholder: "الاسم الكامل",
+    namePlaceholder: "مثال: البشير الإبراهيمي",
     emailLabel: "البريد الإلكتروني",
-    emailPlaceholder: "البريد الإلكتروني",
-    phoneLabel: "رقم الهاتف الجزائري (+213)",
-    phonePlaceholder: "+213 550 12 34 56",
-    phoneHint: "أدخل الأرقام التسعة بعد 213+ (مثال: 550123456)",
+    emailPlaceholder: "name@example.com",
     passwordLabel: "كلمة المرور",
-    passwordPlaceholder: "كلمة المرور (8 أحرف أو أكثر)",
+    passwordPlaceholder: "8 أحرف أو أكثر",
     forgotPassword: "نسيت كلمة المرور؟",
-    submitRegister: "إنشاء الحساب ومتابعة التحقق",
-    submitLogin: "تسجيل الدخول والمتابعة",
-    submittingRegister: "جارٍ إرسال رمزي التحقق...",
-    submittingLogin: "جارٍ التحقق من الحساب...",
-    emailOtpLabel: "رمز البريد الإلكتروني (6 أرقام)",
-    smsOtpLabel: "رمز رسالة SMS للهاتف (6 أرقام)",
+    sendEmailOtpLogin: "أو أرسل رمز دخول (6 أرقام) إلى بريدي الإلكتروني",
+    sendingEmailOtpLogin: "جارٍ إرسال الرمز إلى بريدك...",
+    submitRegister: "إنشاء الحساب وإرسال رمز التحقق",
+    submitLogin: "تسجيل الدخول",
+    submittingRegister: "جارٍ إرسال رمز التحقق إلى بريدك...",
+    submittingLogin: "جارٍ التحقق من بيانات الدخول...",
+    emailOtpLabel: "رمز التحقق عبر البريد الإلكتروني (6 أرقام)",
     sentTo: "أُرسل إلى:",
-    sandboxTitle: "رموز الاختبار المحلي (Sandbox OTP)",
-    autoFillBtn: "تعبئة تلقائية",
-    submitOtp: "تأكيد الرمزين والدخول",
-    submittingOtp: "جارٍ إصدار رمز الجلسة JWT...",
-    backToRegister: "تعديل البريد أو رقم الهاتف",
-    cookieNote:
-      "يتم حفظ رمز الجلسة (JWT) في الذاكرة وكوكيز مشفرة HttpOnly لحماية أمان حسابك.",
+    resendBtn: "إعادة إرسال الرمز إلى البريد",
+    resendingBtn: "جارٍ إعادة الإرسال...",
+    resendCooldown: "إعادة الإرسال متاحة بعد",
+    secondsShort: "ث",
+    submitOtp: "تأكيد الرمز ودخول المنصة",
+    submittingOtp: "جارٍ التحقق وفتح الجلسة الآمنة...",
+    backToRegister: "تعديل عنوان البريد الإلكتروني",
     agreementText:
       "بالتسجيل، أنت توافق على شروط الخدمة وسياسة الخصوصية وحماية البيانات الجزائري (القانون 18-07)",
-    invalidPhoneErr:
-      "يجب أن يبدأ الرقم الجزائري بـ 5 أو 6 أو 7 ويتبعه 8 أرقام (مثال: 550123456).",
+    invalidNameErr: "يرجى إدخال الاسم الكامل بشكل صحيح.",
     invalidEmailErr: "يرجى إدخال عنوان بريد إلكتروني صحيح.",
     invalidPasswordErr: "كلمة المرور يجب أن تحتوي على 8 أحرف على الأقل.",
-    incompleteOtpErr: "يرجى إدخال جميع الأرقام الستة لكلٍ من البريد ورسالة SMS.",
-    successToast: "تم توثيق الحساب بنجاح! مرحباً بك في ShieldCode.",
+    incompleteOtpErr: "يرجى إدخال جميع الأرقام الستة لرمز التحقق المرسل إلى بريدك.",
+    successToast: "تم توثيق بريدك الإلكتروني بنجاح! مرحباً بك في ShieldCode DZ.",
+    loginSuccessToast: "تم تسجيل الدخول بنجاح! مرحباً بعودتك.",
+    otpDispatchedToast: "تم إرسال رمز التحقق المكون من 6 أرقام إلى بريدك الإلكتروني.",
+    showPwdAria: "إظهار كلمة المرور",
+    hidePwdAria: "إخفاء كلمة المرور",
+    alreadyHaveAccount: "لديك حساب بالفعل؟",
+    noAccountYet: "ليس لديك حساب بعد؟",
+    switchToLogin: "تسجيل الدخول",
+    switchToSignup: "إنشاء حساب جديد",
+    orSignInWith: "أو المتابعة عبر",
   },
   en: {
-    badge: "Strict Auth-Gated SaaS • Dual-Channel Identity",
+    badge: "Verified Email Authentication • Supabase Auth",
+    step1LabelSignup: "Step 1 of 2: Account Details",
+    step1LabelLogin: "Step 1 of 2: Sign In",
+    step2Label: "Step 2 of 2: Email OTP Verification",
+    timeEstimate: "~30 sec",
+    ahaValueProp:
+      "Verify your email address to activate your personal anti-phishing stamp across Edahabia, BaridiMob & 16 Algerian banks.",
     titleRegister: "Create Account",
     titleLogin: "Sign In",
-    subtitleRegister:
-      "Access requires strict Email + Algerian Mobile (+213) verification under Law 18-07.",
-    titleOtp: "Dual OTP Verification",
+    titleOtp: "Verify Email Code",
     subtitleOtp:
-      "Enter the 6-digit codes sent to your inbox and +213 mobile to unlock the platform.",
+      "Enter the real 6-digit verification code sent to your email inbox.",
     nameLabel: "Full Name",
-    namePlaceholder: "Full Name",
+    namePlaceholder: "e.g. Bachir El Ibrahimi",
     emailLabel: "Email Address",
-    emailPlaceholder: "Email Address",
-    phoneLabel: "Algerian Mobile (+213)",
-    phonePlaceholder: "+213 550 12 34 56",
-    phoneHint: "Enter 9 digits after +213 (e.g. 550123456)",
+    emailPlaceholder: "name@example.com",
     passwordLabel: "Password",
-    passwordPlaceholder: "Password (8+ characters)",
+    passwordPlaceholder: "8+ characters",
     forgotPassword: "Forgot Password?",
-    submitRegister: "Create Account & Verify",
-    submitLogin: "Sign In & Continue",
-    submittingRegister: "Dispatching Dual OTPs...",
+    sendEmailOtpLogin: "Or send a 6-digit login code to my email",
+    sendingEmailOtpLogin: "Sending code to your email...",
+    submitRegister: "Create Account & Send Code",
+    submitLogin: "Sign In",
+    submittingRegister: "Sending 6-digit code to your email...",
     submittingLogin: "Authenticating account...",
-    emailOtpLabel: "Email Code (6 digits)",
-    smsOtpLabel: "SMS Code (6 digits)",
+    emailOtpLabel: "Email Verification Code (6 digits)",
     sentTo: "Sent to:",
-    sandboxTitle: "Local Sandbox Codes",
-    autoFillBtn: "Auto-Fill",
-    submitOtp: "Verify Codes & Enter",
-    submittingOtp: "Verifying & Issuing JWT...",
-    backToRegister: "Change email or phone number",
-    cookieNote:
-      "Session JWT is stored strictly in memory and an HttpOnly SameSite=Strict cookie.",
+    resendBtn: "Resend verification code",
+    resendingBtn: "Resending...",
+    resendCooldown: "Resend available in",
+    secondsShort: "s",
+    submitOtp: "Verify Code & Enter Platform",
+    submittingOtp: "Verifying & opening session...",
+    backToRegister: "Change email address",
     agreementText:
       "By signing up, you agree to Terms of Service & Algerian Data Privacy (Law 18-07)",
-    invalidPhoneErr:
-      "Algerian mobile suffix must start with 5, 6, or 7 followed by 8 digits (e.g. 550123456).",
+    invalidNameErr: "Please enter your full name.",
     invalidEmailErr: "Please enter a valid email address.",
     invalidPasswordErr: "Password must be at least 8 characters long.",
-    incompleteOtpErr: "Please enter all 6 digits for both Email and SMS OTPs.",
-    successToast: "Account verified! Welcome to ShieldCode.",
+    incompleteOtpErr: "Please enter all 6 digits of the verification code sent to your email.",
+    successToast: "Email verified! Welcome to ShieldCode DZ.",
+    loginSuccessToast: "Signed in! Welcome back to ShieldCode DZ.",
+    otpDispatchedToast: "A 6-digit verification code has been sent to your email.",
+    showPwdAria: "Show password",
+    hidePwdAria: "Hide password",
+    alreadyHaveAccount: "Already have an account?",
+    noAccountYet: "Don't have an account?",
+    switchToLogin: "Sign In",
+    switchToSignup: "Sign Up",
+    orSignInWith: "Or continue with",
   },
 } as const;
 
@@ -140,7 +161,7 @@ function SixDigitOtpGrid({
   const inputRefs = useRef<Array<HTMLInputElement | null>>([]);
 
   const handleDigitChange = (idx: number, raw: string) => {
-    const clean = raw.replace(/[^0-9]/g, "");
+    const clean = toAsciiDigits(raw).replace(/[^0-9]/g, "");
     if (!clean) {
       const next = [...digits];
       next[idx] = "";
@@ -179,7 +200,9 @@ function SixDigitOtpGrid({
   };
 
   const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    const pasted = e.clipboardData.getData("text").replace(/[^0-9]/g, "").slice(0, 6);
+    const pasted = toAsciiDigits(e.clipboardData.getData("text"))
+      .replace(/[^0-9]/g, "")
+      .slice(0, 6);
     if (!pasted) return;
     e.preventDefault();
     const next = Array.from({ length: 6 }, (_, i) => pasted[i] ?? "");
@@ -188,13 +211,13 @@ function SixDigitOtpGrid({
   };
 
   return (
-    <div className="rounded-[24px] border border-teal-200 dark:border-teal-500/30 bg-teal-50/60 dark:bg-[#071d27]/90 p-3.5 space-y-2">
+    <div className="rounded-2xl border border-teal-200 dark:border-teal-500/30 bg-teal-50/60 dark:bg-[#071d27]/90 p-3.5 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-1">
         <span className="flex items-center gap-1.5 text-xs font-extrabold text-teal-800 dark:text-cyan-300">
           {icon}
           <span>{label}</span>
         </span>
-        <span className="text-[10.5px] font-medium text-slate-600 dark:text-slate-400">
+        <span className="text-xs font-medium text-slate-600 dark:text-slate-400">
           {sentToText}{" "}
           <strong dir="ltr" className="font-mono text-teal-700 dark:text-teal-300">
             {maskedTarget}
@@ -218,7 +241,7 @@ function SixDigitOtpGrid({
             onKeyDown={(e) => handleKeyDown(idx, e)}
             onPaste={handlePaste}
             aria-label={`${label} digit ${idx + 1}`}
-            className="h-12 w-full max-w-[46px] rounded-[18px] border-2 border-teal-200 dark:border-teal-500/30 bg-white dark:bg-[#031017] text-center font-mono text-xl font-extrabold tabular-nums text-teal-900 dark:text-cyan-200 shadow-sm transition focus:border-teal-600 dark:focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
+            className="h-12 w-full max-w-[46px] rounded-xl border-2 border-teal-200 dark:border-teal-500/30 bg-white dark:bg-[#031017] text-center font-mono text-xl font-extrabold tabular-nums text-teal-900 dark:text-cyan-200 shadow-sm transition focus:border-teal-600 dark:focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-teal-500/20"
           />
         ))}
       </div>
@@ -226,7 +249,11 @@ function SixDigitOtpGrid({
   );
 }
 
-export function AuthGatePortal() {
+export interface AuthGatePortalProps {
+  initialMode?: AuthMode;
+}
+
+export function AuthGatePortal({ initialMode = "signup" }: AuthGatePortalProps) {
   const { locale, dir } = useI18n();
   const t = COPY[locale];
   const isAr = locale === "ar";
@@ -234,56 +261,51 @@ export function AuthGatePortal() {
   const { accessToken, user, setAuthenticatedSession } = useAuth();
 
   const [step, setStep] = useState<GateStep>("register");
-  const [authMode, setAuthMode] = useState<AuthMode>("signup");
+  const [authMode, setAuthMode] = useState<AuthMode>(initialMode);
 
-  // Form Fields: Full Name, Email, Phone (+213), Password
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
-  const [phoneDigits, setPhoneDigits] = useState("");
-  const [phoneDisplay, setPhoneDisplay] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
-  const [meta, setMeta] = useState<RegistrationMeta | null>(null);
+  const [meta, setMeta] = useState<PendingVerificationMeta | null>(null);
   const [emailOtp, setEmailOtp] = useState<string[]>(["", "", "", "", "", ""]);
-  const [phoneOtp, setPhoneOtp] = useState<string[]>(["", "", "", "", "", ""]);
 
   const [submitting, setSubmitting] = useState(false);
+  const [sendingOtpLogin, setSendingOtpLogin] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [cooldownSecs, setCooldownSecs] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // If already authenticated in RAM / HttpOnly cookie, redirect immediately into the app
   useEffect(() => {
-    if (accessToken && user?.email_verified && user?.phone_verified) {
+    if (accessToken && user?.email_verified) {
       router.replace("/");
     }
   }, [accessToken, user, router]);
 
-  const operatorName = useMemo(() => {
-    if (phoneDigits.startsWith("5")) return "Ooredoo DZ";
-    if (phoneDigits.startsWith("6")) return "Mobilis DZ";
-    if (phoneDigits.startsWith("7")) return "Djezzy DZ";
-    return null;
-  }, [phoneDigits]);
+  useEffect(() => {
+    if (cooldownSecs <= 0) return;
+    const timer = setInterval(() => {
+      setCooldownSecs((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldownSecs]);
 
-  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value;
-    let digits = val.replace(/[^0-9]/g, "");
-    if (digits.startsWith("213")) digits = digits.slice(3);
-    if (digits.startsWith("0")) digits = digits.slice(1);
-    digits = digits.slice(0, 9);
-    setPhoneDigits(digits);
-    setPhoneDisplay(digits.length > 0 ? `+213 ${digits}` : "");
-    setErrorMsg(null);
+  const pickLocalizedMessage = (
+    payload: { message?: string; message_ar?: string; message_en?: string },
+    fallbackAr: string,
+    fallbackEn: string
+  ): string => {
+    if (isAr && payload.message_ar) return payload.message_ar;
+    if (!isAr && payload.message_en) return payload.message_en;
+    if (payload.message) return payload.message;
+    return isAr ? fallbackAr : fallbackEn;
   };
 
-  const handleRegisterSubmit = async (e: React.FormEvent) => {
+  const handlePrimarySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || sendingOtpLogin) return;
     setErrorMsg(null);
-
-    if (authMode === "signup" && fullName.trim().length < 2) {
-      setErrorMsg(isAr ? "يرجى إدخال الاسم الكامل بشكل صحيح." : "Please enter your full name.");
-      return;
-    }
 
     const normalizedEmail = email.trim().toLowerCase();
     if (!/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,24}$/.test(normalizedEmail)) {
@@ -291,8 +313,8 @@ export function AuthGatePortal() {
       return;
     }
 
-    if (!/^[567][0-9]{8}$/.test(phoneDigits)) {
-      setErrorMsg(t.invalidPhoneErr);
+    if (authMode === "signup" && fullName.trim().length < 2) {
+      setErrorMsg(t.invalidNameErr);
       return;
     }
 
@@ -303,90 +325,191 @@ export function AuthGatePortal() {
 
     setSubmitting(true);
     try {
-      const res = await fetch("/register", {
+      if (authMode === "signup") {
+        const res = await fetch("/api/v1/auth/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({
+            name: fullName.trim(),
+            email: normalizedEmail,
+            password,
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          setErrorMsg(
+            pickLocalizedMessage(data, "فشل إنشاء الحساب.", "Registration failed.")
+          );
+          return;
+        }
+
+        setMeta({
+          email: normalizedEmail,
+          emailMasked: data.email_masked || normalizedEmail,
+          mode: "signup",
+        });
+        setEmailOtp(["", "", "", "", "", ""]);
+        setCooldownSecs(60);
+        setStep("verify-otp");
+        toast.success(t.otpDispatchedToast);
+        return;
+      }
+
+      // Sign In mode (Email + Password)
+      const res = await fetch("/api/v1/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
         body: JSON.stringify({
-          name: fullName.trim(),
           email: normalizedEmail,
-          phone_number: `+213${phoneDigits}`,
           password,
         }),
       });
 
       const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(data.message || (isAr ? "فشل إنشاء الحساب." : "Registration failed."));
+      if (res.status === 202 && data?.status === "EMAIL_OTP_REQUIRED") {
+        setMeta({
+          email: normalizedEmail,
+          emailMasked: data.email_masked || normalizedEmail,
+          mode: "signup",
+        });
+        setEmailOtp(["", "", "", "", "", ""]);
+        setCooldownSecs(60);
+        setStep("verify-otp");
+        toast.info(
+          pickLocalizedMessage(
+            data,
+            t.otpDispatchedToast,
+            t.otpDispatchedToast
+          )
+        );
         return;
       }
 
-      setMeta({
-        userId: data.user_id,
-        emailMasked: data.email_masked,
-        phoneMasked: data.phone_masked,
-        sandboxEmailOtp: data.sandbox_email_otp || "",
-        sandboxPhoneOtp: data.sandbox_phone_otp || "",
-      });
-      setEmailOtp(["", "", "", "", "", ""]);
-      setPhoneOtp(["", "", "", "", "", ""]);
-      setStep("verify-otp");
-    } catch {
-      setErrorMsg(
-        isAr
-          ? "تعذر الاتصال بخادم التسجيل."
-          : "Could not reach registration server."
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleAutoFillSandbox = () => {
-    if (!meta) return;
-    setErrorMsg(null);
-    setEmailOtp(meta.sandboxEmailOtp.split("").slice(0, 6));
-    setPhoneOtp(meta.sandboxPhoneOtp.split("").slice(0, 6));
-  };
-
-  const handleVerifyOtpSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg(null);
-    if (!meta) return;
-
-    const emailCode = emailOtp.join("");
-    const smsCode = phoneOtp.join("");
-    if (emailCode.length !== 6 || smsCode.length !== 6) {
-      setErrorMsg(t.incompleteOtpErr);
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const res = await fetch("/verify-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify({
-          user_id: meta.userId,
-          email_otp: emailCode,
-          phone_otp: smsCode,
-        }),
-      });
-
-      const data = await res.json();
       if (!res.ok) {
-        setErrorMsg(data.message || (isAr ? "فشل التحقق من الرموز." : "Verification failed."));
+        setErrorMsg(
+          pickLocalizedMessage(data, "تعذر تسجيل الدخول.", "Sign in failed.")
+        );
         return;
       }
 
       setAuthenticatedSession(data.access_token, {
         user_id: data.user_id,
         email_masked: data.email_masked,
-        phone_masked: data.phone_masked,
+        phone_masked: data.phone_masked ?? null,
         email_verified: true,
-        phone_verified: true,
+        phone_verified: Boolean(data.phone_verified),
       });
+
+      toast.success(t.loginSuccessToast);
+      router.replace("/");
+    } catch {
+      setErrorMsg(
+        isAr
+          ? "تعذر الاتصال بخادم المصادقة."
+          : "Could not reach authentication server."
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRequestEmailOtpLogin = async () => {
+    if (submitting || sendingOtpLogin) return;
+    setErrorMsg(null);
+
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!/^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,24}$/.test(normalizedEmail)) {
+      setErrorMsg(t.invalidEmailErr);
+      return;
+    }
+
+    setSendingOtpLogin(true);
+    try {
+      const res = await fetch("/api/v1/auth/resend-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          email: normalizedEmail,
+          mode: "login_otp",
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(
+          pickLocalizedMessage(data, "تعذر إرسال رمز الدخول.", "Unable to send login code.")
+        );
+        return;
+      }
+
+      setMeta({
+        email: normalizedEmail,
+        emailMasked: data.email_masked || normalizedEmail,
+        mode: "login_otp",
+      });
+      setEmailOtp(["", "", "", "", "", ""]);
+      setCooldownSecs(60);
+      setStep("verify-otp");
+      toast.success(t.otpDispatchedToast);
+    } catch {
+      setErrorMsg(
+        isAr
+          ? "تعذر الاتصال بخادم المصادقة."
+          : "Could not reach authentication server."
+      );
+    } finally {
+      setSendingOtpLogin(false);
+    }
+  };
+
+  const handleVerifyOtpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (submitting || !meta) return;
+    setErrorMsg(null);
+
+    const emailCode = emailOtp.join("");
+    if (emailCode.length !== 6) {
+      setErrorMsg(t.incompleteOtpErr);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/v1/auth/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          email: meta.email,
+          email_otp: emailCode,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(
+          pickLocalizedMessage(data, "فشل التحقق من الرمز.", "Code verification failed.")
+        );
+        return;
+      }
+
+      setAuthenticatedSession(data.access_token, {
+        user_id: data.user_id,
+        email_masked: data.email_masked,
+        phone_masked: data.phone_masked ?? null,
+        email_verified: true,
+        phone_verified: Boolean(data.phone_verified),
+      });
+
+      try {
+        window.localStorage.setItem(`onboarding-completed:v1:${data.user_id}`, "true");
+      } catch {
+        // Ignore private mode storage restriction
+      }
 
       toast.success(t.successToast);
       router.replace("/");
@@ -401,6 +524,47 @@ export function AuthGatePortal() {
     }
   };
 
+  const handleResendCode = async () => {
+    if (!meta || resending || cooldownSecs > 0) return;
+    setErrorMsg(null);
+    setResending(true);
+    try {
+      const res = await fetch("/api/v1/auth/resend-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({
+          email: meta.email,
+          mode: meta.mode,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(
+          pickLocalizedMessage(data, "تعذر إعادة إرسال الرمز.", "Could not resend code.")
+        );
+        return;
+      }
+
+      setCooldownSecs(60);
+      toast.success(
+        pickLocalizedMessage(data, t.otpDispatchedToast, t.otpDispatchedToast)
+      );
+    } catch {
+      setErrorMsg(
+        isAr
+          ? "تعذر إعادة إرسال الرمز حالياً."
+          : "Unable to resend verification code right now."
+      );
+    } finally {
+      setResending(false);
+    }
+  };
+
+  const busy = submitting || sendingOtpLogin || resending;
+  const BackIcon = isAr ? ArrowRight : ArrowLeft;
+
   return (
     <main
       dir={dir}
@@ -408,7 +572,6 @@ export function AuthGatePortal() {
     >
       <div className="grid-background" aria-hidden="true" />
 
-      {/* Atmospheric Teal / Cyan Radial Glows (zero blur filter cost) */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-32 -start-24 h-96 w-96 rounded-full"
@@ -429,42 +592,92 @@ export function AuthGatePortal() {
       <div className="relative z-10 w-full max-w-[400px]">
         {/* Top Brand + Theme & Language Toggles */}
         <div className="flex items-center justify-between gap-3 px-2 mb-2">
-          <div className="flex items-center gap-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-2xl anti-banding-teal text-white shadow-retina-glow ring-1 ring-white/25">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl anti-banding-teal text-white shadow-retina-glow ring-1 ring-white/25">
               <ShieldCheck className="h-5 w-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white leading-none">
-                ShieldCode
+                ShieldCode DZ
               </p>
-              <p className="text-[10px] font-medium text-teal-700 dark:text-teal-300 mt-0.5">
+              <p className="hidden sm:block text-xs font-medium text-teal-700 dark:text-teal-300 mt-0.5 truncate">
                 {t.badge}
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 shrink-0">
             <ThemeToggle />
             <LanguageSwitcher />
           </div>
         </div>
 
-        {/* The Auth Card with 40px rounded corners & 400px max width */}
+        {/* Auth Portal Card */}
         <div className="auth-container">
+          {/* 2-Step Progress Indicator */}
+          <div className="mb-3 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="inline-flex items-center gap-1.5 font-bold text-teal-800 dark:text-cyan-300">
+                {step === "verify-otp" && (
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#0d9488] dark:text-[#22d3ee]" />
+                )}
+                <span>
+                  {step === "register"
+                    ? authMode === "signup"
+                      ? t.step1LabelSignup
+                      : t.step1LabelLogin
+                    : t.step2Label}
+                </span>
+              </span>
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-teal-100/80 dark:bg-teal-950/80 px-2 py-0.5 font-mono text-xs font-bold text-teal-800 dark:text-teal-200">
+                <Clock className="h-3 w-3 shrink-0" />
+                <span>{t.timeEstimate}</span>
+              </span>
+            </div>
+            <div
+              className="grid grid-cols-2 gap-1.5"
+              role="progressbar"
+              aria-valuemin={1}
+              aria-valuemax={2}
+              aria-valuenow={step === "register" ? 1 : 2}
+            >
+              <div className="h-1.5 rounded-full bg-teal-600 dark:bg-cyan-400" />
+              <div
+                className={`h-1.5 rounded-full transition-colors duration-200 ${
+                  step === "verify-otp"
+                    ? "bg-teal-600 dark:bg-cyan-400"
+                    : "bg-teal-200/70 dark:bg-slate-800"
+                }`}
+              />
+            </div>
+          </div>
+
           {step === "register" ? (
             <div
               key="step-register"
               className="animate-in fade-in slide-in-from-bottom-2 duration-200"
             >
-                <div className="heading">
-                  {authMode === "signup" ? t.titleRegister : t.titleLogin}
-                </div>
+              <div className="heading">
+                {authMode === "signup" ? t.titleRegister : t.titleLogin}
+              </div>
 
-                <form onSubmit={handleRegisterSubmit} className="form">
-                  {/* Field 1: الاسم الكامل (Full Name) */}
-                  {authMode === "signup" && (
+              <p className="mt-1.5 text-center text-xs leading-relaxed text-[#47656b] dark:text-[#94b8be]">
+                {t.ahaValueProp}
+              </p>
+
+              <form onSubmit={handlePrimarySubmit} className="form space-y-3 mt-4">
+                {authMode === "signup" && (
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="auth-fullname-input"
+                      className="block text-xs font-bold text-[#0b1e23] dark:text-[#ecfeff]"
+                    >
+                      {t.nameLabel}
+                    </label>
                     <input
+                      id="auth-fullname-input"
                       type="text"
                       name="fullName"
+                      maxLength={80}
                       placeholder={t.namePlaceholder}
                       value={fullName}
                       onChange={(e) => {
@@ -472,15 +685,24 @@ export function AuthGatePortal() {
                         setFullName(e.target.value);
                       }}
                       required
-                      className="input"
+                      className="input !mt-0"
                     />
-                  )}
+                  </div>
+                )}
 
-                  {/* Field 2: البريد الإلكتروني (Email Address) */}
+                <div className="space-y-1">
+                  <label
+                    htmlFor="auth-email-input"
+                    className="block text-xs font-bold text-[#0b1e23] dark:text-[#ecfeff]"
+                  >
+                    {t.emailLabel}
+                  </label>
                   <input
+                    id="auth-email-input"
                     type="email"
                     name="email"
                     dir="ltr"
+                    maxLength={120}
                     placeholder={t.emailPlaceholder}
                     value={email}
                     onChange={(e) => {
@@ -488,34 +710,25 @@ export function AuthGatePortal() {
                       setEmail(e.target.value);
                     }}
                     required
-                    className="input text-right"
+                    className="input !mt-0 text-start"
                   />
+                </div>
 
-                  {/* Field 3: رقم الهاتف الجزائري (+213) with dir="ltr" and text-right */}
+                <div className="space-y-1">
+                  <label
+                    htmlFor="auth-password-input"
+                    className="block text-xs font-bold text-[#0b1e23] dark:text-[#ecfeff]"
+                  >
+                    {t.passwordLabel}
+                  </label>
                   <div className="relative">
                     <input
-                      type="tel"
-                      name="phone"
-                      dir="ltr"
-                      placeholder={t.phonePlaceholder}
-                      value={phoneDisplay}
-                      onChange={handlePhoneChange}
-                      required
-                      className="input phone-input text-right font-mono"
-                    />
-                    {operatorName && (
-                      <span className="absolute left-4 top-1/2 -translate-y-1/2 rounded-full bg-teal-100 dark:bg-teal-950/80 border border-teal-300 dark:border-teal-500/40 px-2 py-0.5 text-[9.5px] font-bold text-teal-800 dark:text-cyan-300 select-none">
-                        {operatorName}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Field 4: كلمة المرور (Password) */}
-                  <div className="relative">
-                    <input
+                      id="auth-password-input"
                       type={showPassword ? "text" : "password"}
                       name="password"
                       dir="ltr"
+                      minLength={8}
+                      maxLength={128}
                       placeholder={t.passwordPlaceholder}
                       value={password}
                       onChange={(e) => {
@@ -523,14 +736,13 @@ export function AuthGatePortal() {
                         setPassword(e.target.value);
                       }}
                       required
-                      minLength={8}
-                      className="input text-right pl-12"
+                      className="input !mt-0 text-start pe-11"
                     />
                     <button
                       type="button"
-                      onClick={() => setShowPassword((v) => !v)}
-                      aria-label="Toggle password visibility"
-                      className="absolute left-4 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-teal-600 dark:hover:text-cyan-400 cursor-pointer"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? t.hidePwdAria : t.showPwdAria}
+                      className="absolute end-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-teal-600 dark:hover:text-cyan-400 transition-colors cursor-pointer"
                     >
                       {showPassword ? (
                         <EyeOff className="h-4 w-4" />
@@ -539,276 +751,210 @@ export function AuthGatePortal() {
                       )}
                     </button>
                   </div>
-
-                  {/* Forgot Password Link */}
-                  <span className="forgot-password">
-                    <a
-                      href="#forgot"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        toast.info(
-                          isAr
-                            ? "سيتم إرسال رابط استعادة الحساب إلى بريدك الإلكتروني المسجل"
-                            : "Account recovery link will be dispatched to your email"
-                        );
-                      }}
-                    >
-                      {t.forgotPassword}
-                    </a>
-                  </span>
-
-                  {/* Error Message */}
-                  {errorMsg && (
-                    <div className="mt-3 flex items-center gap-2 rounded-2xl border border-red-300 dark:border-red-500/40 bg-red-50 dark:bg-red-950/50 px-3.5 py-2 text-xs font-bold text-red-800 dark:text-red-200">
-                      <AlertCircle className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
-                      <span>{errorMsg}</span>
-                    </div>
-                  )}
-
-                  {/* Submit Button */}
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="login-button"
-                  >
-                    {submitting ? (
-                      <span className="flex items-center justify-center gap-2">
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        <span>
-                          {authMode === "signup"
-                            ? t.submittingRegister
-                            : t.submittingLogin}
-                        </span>
-                      </span>
-                    ) : (
-                      <span>
-                        {authMode === "signup"
-                          ? t.submitRegister
-                          : t.submitLogin}
-                      </span>
-                    )}
-                  </button>
-                </form>
-
-                {/* Switcher between Register and Login */}
-                <div className="flex items-center justify-center gap-2 mt-2 text-xs">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">
-                    {authMode === "signup"
-                      ? isAr
-                        ? "لديك حساب بالفعل؟"
-                        : "Already have an account?"
-                      : isAr
-                      ? "ليس لديك حساب بعد؟"
-                      : "Don't have an account?"}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setErrorMsg(null);
-                      setAuthMode(authMode === "signup" ? "login" : "signup");
-                    }}
-                    className="font-bold text-teal-600 dark:text-cyan-400 hover:underline cursor-pointer"
-                  >
-                    {authMode === "signup"
-                      ? isAr
-                        ? "تسجيل الدخول"
-                        : "Sign In"
-                      : isAr
-                      ? "إنشاء حساب جديد"
-                      : "Sign Up"}
-                  </button>
                 </div>
 
-                {/* Social Accounts Section */}
-                <div className="social-account-container">
-                  <span className="title">
-                    {isAr ? "أو تسجيل الدخول عبر" : "Or sign in with"}
-                  </span>
-                  <div className="social-accounts">
+                {authMode === "login" && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                     <button
                       type="button"
-                      className="social-button"
-                      title="Google"
-                      onClick={() =>
-                        toast.info(
-                          isAr
-                            ? "التسجيل عبر Google مفعل تجريبياً"
-                            : "Google sign-in active in sandbox"
-                        )
-                      }
+                      disabled={busy}
+                      onClick={handleRequestEmailOtpLogin}
+                      className="text-xs font-bold text-teal-700 dark:text-cyan-300 hover:underline cursor-pointer disabled:opacity-60"
                     >
-                      <svg className="svg h-4 w-4" viewBox="0 0 24 24">
-                        <path
-                          fill="currentColor"
-                          d="M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.053 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z"
-                        />
-                      </svg>
-                    </button>
-                    <button
-                      type="button"
-                      className="social-button"
-                      title="Apple"
-                      onClick={() =>
-                        toast.info(
-                          isAr
-                            ? "التسجيل عبر Apple مفعل تجريبياً"
-                            : "Apple sign-in active in sandbox"
-                        )
-                      }
-                    >
-                      <svg className="svg h-4 w-4" viewBox="0 0 24 24">
-                        <path
-                          fill="currentColor"
-                          d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.37c.63-.78 1.07-1.85.95-2.94-.93.04-2.05.62-2.71 1.4-.58.67-1.1 1.76-.96 2.82 1.03.08 2.08-.53 2.72-1.28"
-                        />
-                      </svg>
-                    </button>
-                    <button
-                      type="button"
-                      className="social-button"
-                      title="X (Twitter)"
-                      onClick={() =>
-                        toast.info(
-                          isAr
-                            ? "التسجيل عبر X مفعل تجريبياً"
-                            : "X sign-in active in sandbox"
-                        )
-                      }
-                    >
-                      <svg className="svg h-4 w-4" viewBox="0 0 24 24">
-                        <path
-                          fill="currentColor"
-                          d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"
-                        />
-                      </svg>
+                      {sendingOtpLogin ? t.sendingEmailOtpLogin : t.sendEmailOtpLogin}
                     </button>
                   </div>
-                </div>
+                )}
 
-                {/* Agreement Section */}
-                <span className="agreement">
-                  <a
-                    href="#terms"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      toast.info(
-                        isAr
-                          ? "شروط الاستخدام متوافقة مع متطلبات بنك الجزائر وقانون 18-07"
-                          : "Terms compliant with Bank of Algeria & Law 18-07"
-                      );
-                    }}
+                {errorMsg && (
+                  <div
+                    role="alert"
+                    className="mt-2 flex items-center gap-2 rounded-2xl border border-red-300 dark:border-red-500/40 bg-red-50 dark:bg-red-950/50 px-3.5 py-2 text-xs font-bold text-red-800 dark:text-red-200"
                   >
-                    {t.agreementText}
-                  </a>
+                    <AlertCircle className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+                    <span className="break-words min-w-0">{errorMsg}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="login-button"
+                >
+                  {submitting ? (
+                    <span className="flex items-center justify-center gap-2">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>
+                        {authMode === "signup"
+                          ? t.submittingRegister
+                          : t.submittingLogin}
+                      </span>
+                    </span>
+                  ) : (
+                    <span>
+                      {authMode === "signup"
+                        ? t.submitRegister
+                        : t.submitLogin}
+                    </span>
+                  )}
+                </button>
+              </form>
+
+              {/* Switcher between Register and Login */}
+              <div className="flex items-center justify-center gap-2 mt-3 text-xs">
+                <span className="text-slate-500 dark:text-slate-400 font-medium">
+                  {authMode === "signup" ? t.alreadyHaveAccount : t.noAccountYet}
                 </span>
-            </div>
-          ) : (
-            /* Step 2: Dual 6-Digit OTP Verification */
-            <div
-              key="step-verify-otp"
-              className="animate-in fade-in slide-in-from-bottom-2 duration-200"
-            >
                 <button
                   type="button"
                   onClick={() => {
                     setErrorMsg(null);
-                    setStep("register");
+                    setAuthMode(authMode === "signup" ? "login" : "signup");
                   }}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-700 dark:text-teal-300 hover:text-slate-900 dark:hover:text-white mb-2 cursor-pointer"
+                  className="font-bold text-teal-600 dark:text-cyan-400 hover:underline cursor-pointer"
                 >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>{t.backToRegister}</span>
+                  {authMode === "signup" ? t.switchToLogin : t.switchToSignup}
                 </button>
+              </div>
 
-                <div className="heading !text-2xl">{t.titleOtp}</div>
-                <p className="text-xs text-center font-medium leading-relaxed text-slate-600 dark:text-slate-400 mt-1">
-                  {t.subtitleOtp}
-                </p>
+              {/* Official Google OAuth Section */}
+              <div className="social-account-container">
+                <span className="title">{t.orSignInWith}</span>
+                <div className="social-accounts">
+                  <button
+                    type="button"
+                    className="social-button"
+                    title="Google"
+                    aria-label="Google"
+                    onClick={async () => {
+                      const res = await signInWithGoogleOAuth("/");
+                      if (!res.configured) {
+                        toast.info(
+                          isAr
+                            ? "يرجى تفعيل مزود Google من لوحة Supabase Auth -> Providers."
+                            : "Enable Google Provider under Supabase Auth -> Providers."
+                        );
+                        return;
+                      }
+                      if (!res.ok) {
+                        toast.error(
+                          isAr
+                            ? `تعذر بدء مصادقة Google: ${res.error || "خطأ غير معروف"}`
+                            : `Unable to start Google OAuth: ${res.error || "Unknown error"}`
+                        );
+                      }
+                    }}
+                  >
+                    <svg className="svg h-4 w-4" viewBox="0 0 24 24">
+                      <path
+                        fill="currentColor"
+                        d="M12.48 10.92v3.28h7.84c-.24 1.84-.853 3.187-1.787 4.133-1.147 1.147-2.933 2.4-6.053 2.4-4.827 0-8.6-3.893-8.6-8.72s3.773-8.72 8.6-8.72c2.6 0 4.507 1.027 5.907 2.347l2.307-2.307C18.747 1.44 16.053 0 12.48 0 5.867 0 .307 5.387.307 12s5.56 12 12.173 12c3.573 0 6.267-1.173 8.373-3.36 2.16-2.16 2.84-5.213 2.84-7.667 0-.76-.053-1.467-.173-2.053H12.48z"
+                      />
+                    </svg>
+                  </button>
+                </div>
+              </div>
 
-                {meta?.sandboxEmailOtp && meta?.sandboxPhoneOtp && (
-                  <div className="mt-3.5 rounded-[22px] border border-teal-300/60 dark:border-cyan-500/40 bg-teal-50/80 dark:bg-cyan-950/40 p-3 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="flex items-center gap-1 text-[11px] font-extrabold text-teal-800 dark:text-cyan-300">
-                        <Sparkles className="h-3.5 w-3.5" />
-                        <span>{t.sandboxTitle}</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={handleAutoFillSandbox}
-                        className="rounded-xl bg-gradient-to-r from-teal-600 to-cyan-600 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs cursor-pointer hover:opacity-90"
-                      >
-                        {t.autoFillBtn}
-                      </button>
-                    </div>
-                    <div
-                      dir="ltr"
-                      className="flex flex-wrap items-center justify-between font-mono text-[11px] font-bold text-teal-800 dark:text-teal-200"
-                    >
-                      <span>Email: {meta.sandboxEmailOtp}</span>
-                      <span>SMS: {meta.sandboxPhoneOtp}</span>
-                    </div>
+              <span className="agreement">
+                <a
+                  href="#terms"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    toast.info(
+                      isAr
+                        ? "شروط الاستخدام متوافقة مع متطلبات بنك الجزائر وقانون 18-07"
+                        : "Terms compliant with Bank of Algeria & Law 18-07"
+                    );
+                  }}
+                >
+                  {t.agreementText}
+                </a>
+              </span>
+            </div>
+          ) : (
+            /* Step 2: Single Real 6-Digit Email OTP Verification */
+            <div
+              key="step-verify-otp"
+              className="animate-in fade-in slide-in-from-bottom-2 duration-200"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg(null);
+                  setStep("register");
+                }}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-700 dark:text-teal-300 hover:text-slate-900 dark:hover:text-white mb-2 cursor-pointer"
+              >
+                <BackIcon className="h-3.5 w-3.5" />
+                <span>{t.backToRegister}</span>
+              </button>
+
+              <div className="heading !text-2xl">{t.titleOtp}</div>
+              <p className="text-xs text-center font-medium leading-relaxed text-slate-600 dark:text-slate-400 mt-1">
+                {t.subtitleOtp}
+              </p>
+
+              <form onSubmit={handleVerifyOtpSubmit} className="form space-y-3.5 mt-4">
+                <SixDigitOtpGrid
+                  idPrefix="email-otp"
+                  label={t.emailOtpLabel}
+                  sentToText={t.sentTo}
+                  maskedTarget={meta?.emailMasked || "***"}
+                  icon={
+                    <Mail className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+                  }
+                  digits={emailOtp}
+                  onChange={(next) => {
+                    setErrorMsg(null);
+                    setEmailOtp(next);
+                  }}
+                />
+
+                <div className="flex items-center justify-center">
+                  <button
+                    type="button"
+                    disabled={resending || cooldownSecs > 0}
+                    onClick={handleResendCode}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-700 dark:text-cyan-300 hover:underline cursor-pointer disabled:opacity-50 disabled:no-underline"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${resending ? "animate-spin" : ""}`} />
+                    <span>
+                      {resending
+                        ? t.resendingBtn
+                        : cooldownSecs > 0
+                        ? `${t.resendCooldown} ${cooldownSecs}${t.secondsShort}`
+                        : t.resendBtn}
+                    </span>
+                  </button>
+                </div>
+
+                {errorMsg && (
+                  <div
+                    role="alert"
+                    className="flex items-center gap-2 rounded-2xl border border-red-300 dark:border-red-500/40 bg-red-50 dark:bg-red-950/50 px-3.5 py-2 text-xs font-bold text-red-800 dark:text-red-200"
+                  >
+                    <AlertCircle className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+                    <span className="break-words min-w-0">{errorMsg}</span>
                   </div>
                 )}
 
-                <form onSubmit={handleVerifyOtpSubmit} className="form space-y-3.5">
-                  <SixDigitOtpGrid
-                    idPrefix="email-otp"
-                    label={t.emailOtpLabel}
-                    sentToText={t.sentTo}
-                    maskedTarget={meta?.emailMasked || "***"}
-                    icon={
-                      <Mail className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-                    }
-                    digits={emailOtp}
-                    onChange={(next) => {
-                      setErrorMsg(null);
-                      setEmailOtp(next);
-                    }}
-                  />
-
-                  <SixDigitOtpGrid
-                    idPrefix="sms-otp"
-                    label={t.smsOtpLabel}
-                    sentToText={t.sentTo}
-                    maskedTarget={meta?.phoneMasked || "+213***"}
-                    icon={
-                      <Smartphone className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
-                    }
-                    digits={phoneOtp}
-                    onChange={(next) => {
-                      setErrorMsg(null);
-                      setPhoneOtp(next);
-                    }}
-                  />
-
-                  {errorMsg && (
-                    <div className="flex items-center gap-2 rounded-2xl border border-red-300 dark:border-red-500/40 bg-red-50 dark:bg-red-950/50 px-3.5 py-2 text-xs font-bold text-red-800 dark:text-red-200">
-                      <AlertCircle className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
-                      <span>{errorMsg}</span>
-                    </div>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="login-button"
+                >
+                  {submitting ? (
+                    <span className="flex items-center justify-center gap-2">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>{t.submittingOtp}</span>
+                    </span>
+                  ) : (
+                    <span>{t.submitOtp}</span>
                   )}
-
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="login-button"
-                  >
-                    {submitting ? (
-                      <span className="flex items-center justify-center gap-2">
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        <span>{t.submittingOtp}</span>
-                      </span>
-                    ) : (
-                      <span>{t.submitOtp}</span>
-                    )}
-                  </button>
-                </form>
-
-                <p className="mt-4 border-t border-teal-100 dark:border-slate-800 pt-3 text-center text-[10px] font-medium text-slate-500 dark:text-slate-400">
-                  {t.cookieNote}
-                </p>
-              </div>
-            )}
+                </button>
+              </form>
+            </div>
+          )}
         </div>
       </div>
     </main>

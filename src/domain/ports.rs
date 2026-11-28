@@ -20,6 +20,17 @@ pub trait EmailDeliveryPort: Send + Sync {
         recipient: &EmailAddress,
         otp: &TwoFactorOtp,
     ) -> VaultResult<()>;
+
+    /// Dispatches an official transaction/security email stamped with the user's `AntiPhishingCode`.
+    async fn send_stamped_email(
+        &self,
+        _recipient: &EmailAddress,
+        _subject: &str,
+        _anti_phishing_code: &AntiPhishingCode,
+        _body_text: &str,
+    ) -> VaultResult<()> {
+        Ok(())
+    }
 }
 
 /// Outbound port for external HTTP SMS Gateway OTP delivery (`reqwest`).

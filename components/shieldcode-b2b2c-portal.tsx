@@ -334,7 +334,7 @@ export function ShieldCodeB2B2CPortal() {
                   </CardTitle>
                 </div>
                 <span
-                  className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1 font-mono text-[10px] text-cyan-300"
+                  className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1 font-mono text-xs text-cyan-300"
                   dir="ltr"
                 >
                   POST /api/v1/register-company
@@ -406,7 +406,7 @@ export function ShieldCodeB2B2CPortal() {
                           : "border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
                       }`}
                     >
-                      <Power className="ml-1.5 h-3.5 w-3.5" />
+                      <Power className="me-1.5 size-3.5" />
                       {integrationActive
                         ? "الربط مفعّل (Widget Injected)"
                         : "الربط متوقف (Widget Hidden)"}
@@ -419,7 +419,7 @@ export function ShieldCodeB2B2CPortal() {
                   disabled={isRegistering}
                   className="h-11 w-full bg-gradient-to-r from-cyan-500 to-emerald-500 font-bold text-slate-950 hover:from-cyan-400 hover:to-emerald-400"
                 >
-                  <KeyRound className="ml-2 h-4 w-4" />
+                  <KeyRound className="me-2 size-4" />
                   {isRegistering
                     ? "جارٍ توليد مفتاح الـ API..."
                     : "توليد مفتاح API جديد للمؤسسة"}
@@ -470,7 +470,7 @@ export function ShieldCodeB2B2CPortal() {
                 </div>
                 <pre
                   dir="ltr"
-                  className="rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-[11px] text-cyan-300 overflow-x-auto"
+                  className="rounded-xl border border-slate-800 bg-slate-950 p-3 font-mono text-xs text-cyan-300 overflow-x-auto"
                 >
                   {sdkSnippet}
                 </pre>
@@ -493,7 +493,7 @@ export function ShieldCodeB2B2CPortal() {
                     <h3 className="font-extrabold text-white text-sm sm:text-base">
                       {companyName} — بوابة العميل البنكية
                     </h3>
-                    <Badge className="bg-blue-500/20 text-blue-300 border-blue-500/30 text-[10px]">
+                    <Badge className="bg-blue-500/20 text-blue-300 border-blue-500/30 text-xs">
                       End-User Account View
                     </Badge>
                   </div>
@@ -508,7 +508,7 @@ export function ShieldCodeB2B2CPortal() {
               </div>
 
               <div className="text-left" dir="ltr">
-                <span className="text-[11px] text-slate-400 block">
+                <span className="text-xs text-slate-400 block">
                   Checking Account Balance
                 </span>
                 <span className="text-lg font-extrabold text-emerald-400">
@@ -532,7 +532,7 @@ export function ShieldCodeB2B2CPortal() {
                             أداة الحماية المحقونة ديناميكياً (ShieldCode
                             Injected Widget)
                           </h4>
-                          <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/40 text-[10px]">
+                          <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/40 text-xs">
                             Injected via API Key
                           </Badge>
                         </div>
@@ -545,7 +545,7 @@ export function ShieldCodeB2B2CPortal() {
 
                     <span
                       dir="ltr"
-                      className="rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1 font-mono text-[10px] text-emerald-300"
+                      className="rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1 font-mono text-xs text-emerald-300"
                     >
                       POST /api/v1/shield/configure
                     </span>
@@ -570,7 +570,7 @@ export function ShieldCodeB2B2CPortal() {
                       disabled={isSavingCode}
                       className="h-11 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold px-6 shrink-0"
                     >
-                      <Sparkles className="ml-1.5 h-4 w-4" />
+                      <Sparkles className="me-1.5 size-4" />
                       {isSavingCode
                         ? "جارٍ الحفظ والختم..."
                         : "حفظ وتفعيل الرمز الشخصي"}
@@ -583,7 +583,7 @@ export function ShieldCodeB2B2CPortal() {
                       <span className="font-bold text-cyan-300">
                         ⚡ مكون الـ Drop-In المعزول بـ Shadow DOM (Stripe Elements Style):
                       </span>
-                      <code dir="ltr" className="text-[11px] text-emerald-400">
+                      <code dir="ltr" className="text-xs text-emerald-400">
                         &lt;ShieldCodeWidget clientSessionToken=&quot;ey...&quot; /&gt;
                       </code>
                     </div>
@@ -617,7 +617,7 @@ export function ShieldCodeB2B2CPortal() {
                     </span>
                     <span
                       dir="ltr"
-                      className="font-mono text-[10px] text-slate-400"
+                      className="font-mono text-xs text-slate-400"
                     >
                       GET /api/v1/sms/simulate
                     </span>
@@ -648,7 +648,7 @@ export function ShieldCodeB2B2CPortal() {
                       onClick={() => handleSimulateLegitSms()}
                       className="w-full h-11 bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 font-extrabold text-xs hover:from-emerald-400 hover:to-cyan-400"
                     >
-                      <Send className="ml-1.5 h-3.5 w-3.5" />
+                      <Send className="me-1.5 size-3.5" />
                       {isSimulatingSms
                         ? "جارٍ توليد وختم رسالة الـ SMS..."
                         : `إرسال رسالة SMS بنكية شرعية [${activeSecurityCode}]`}
@@ -660,7 +660,7 @@ export function ShieldCodeB2B2CPortal() {
                       onClick={handleSimulatePhishingSms}
                       className="w-full h-11 border-rose-500/50 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 hover:text-white font-bold text-xs"
                     >
-                      <AlertTriangle className="ml-1.5 h-3.5 w-3.5 text-rose-400" />
+                      <AlertTriangle className="me-1.5 size-3.5 text-rose-400" />
                       محاكاة رسالة تصيد احتيالي مزورة (بدون رمزك السري)
                     </Button>
                   </div>
@@ -674,7 +674,7 @@ export function ShieldCodeB2B2CPortal() {
                       <p className="text-xs font-extrabold text-white">
                         {companyName} SMS Gateway
                       </p>
-                      <p className="text-[10px] text-emerald-400">
+                      <p className="text-xs text-emerald-400">
                         ● ShieldCode Real-Time Protection
                       </p>
                     </div>
@@ -690,18 +690,18 @@ export function ShieldCodeB2B2CPortal() {
                             className="rounded-2xl rounded-tl-sm border border-rose-500/60 bg-rose-950/40 p-3 text-xs text-rose-100 leading-relaxed"
                           >
                             <div className="flex items-center justify-between mb-1">
-                              <span className="inline-flex items-center gap-1 rounded bg-rose-500 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white">
+                              <span className="inline-flex items-center gap-1 rounded bg-rose-500 px-1.5 py-0.5 font-mono text-xs font-extrabold text-white">
                                 <ShieldAlert className="h-3 w-3" /> NO
                                 SHIELDCODE!
                               </span>
-                              <span className="text-[9px] text-rose-300">
+                              <span className="text-xs text-rose-300">
                                 {item.timestamp}
                               </span>
                             </div>
                             <p>{item.text}</p>
                             <div
                               dir="rtl"
-                              className="mt-2 rounded-lg bg-rose-500/20 px-2 py-1 text-[10px] font-bold text-rose-300"
+                              className="mt-2 rounded-lg bg-rose-500/20 px-2 py-1 text-xs font-bold text-rose-300"
                             >
                               🚨 تحذير: لا تحتوي على رمزك [{activeSecurityCode}]
                               — رسالة احتيالية مزورة!
@@ -713,10 +713,10 @@ export function ShieldCodeB2B2CPortal() {
                             className="rounded-2xl rounded-tl-sm border border-emerald-500/50 bg-emerald-950/30 p-3 text-xs text-slate-200 leading-relaxed"
                           >
                             <div className="flex items-center justify-between mb-1">
-                              <span className="inline-block rounded bg-emerald-500 px-1.5 py-0.5 font-mono text-[11px] font-extrabold text-slate-950">
+                              <span className="inline-block rounded bg-emerald-500 px-1.5 py-0.5 font-mono text-xs font-extrabold text-slate-950">
                                 [{item.securityCode}]
                               </span>
-                              <span className="text-[9px] text-slate-400">
+                              <span className="text-xs text-slate-400">
                                 {item.timestamp}
                               </span>
                             </div>
@@ -729,7 +729,7 @@ export function ShieldCodeB2B2CPortal() {
                             </p>
                             <div
                               dir="rtl"
-                              className="mt-1.5 text-[10px] font-bold text-emerald-400"
+                              className="mt-1.5 text-xs font-bold text-emerald-400"
                             >
                               ✓ رسالة رسمية موثوقة ومختومة برمزك الشخصي
                             </div>

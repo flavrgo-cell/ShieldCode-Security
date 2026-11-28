@@ -2,16 +2,16 @@ import { Toaster } from "sonner";
 import { AuthGatePortal } from "@/components/auth/auth-gate-portal";
 
 export const metadata = {
-  title: "ShieldCode • Create Verified Account",
+  title: "إنشاء حساب جديد • Create Verified Account",
   description:
-    "Strict dual-channel Email and Algerian Mobile (+213) verification gate for ShieldCode.",
+    "أنشئ حسابك في منصة ShieldCode DZ عبر توثيق البريد الإلكتروني الفعلي (Supabase Auth Email OTP).",
 };
 
 export default function RegisterPage() {
   return (
     <>
       <Toaster position="top-right" richColors />
-      <AuthGatePortal />
+      <AuthGatePortal initialMode="signup" />
     </>
   );
 }

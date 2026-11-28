@@ -2,16 +2,9 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "framer-motion";
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import type { AnalyticsPoint } from "@/components/developer-analytics-chart";
 import {
   Activity,
   Ban,
@@ -32,6 +25,31 @@ import { LanguageSwitcher } from "@/components/language-switcher";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { useTheme } from "@/components/theme-provider";
 import { useI18n } from "@/lib/i18n";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Spinner } from "@/components/ui/spinner";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { cn } from "@/lib/utils";
+
+const DeveloperAnalyticsChart = dynamic(
+  () =>
+    import("@/components/developer-analytics-chart").then(
+      (m) => m.DeveloperAnalyticsChart
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-full items-center justify-center rounded-2xl bg-teal-50/50 dark:bg-teal-950/30 text-xs font-bold text-teal-700 dark:text-teal-300">
+        Loading Chart...
+      </div>
+    ),
+  }
+);
 
 export interface DeveloperApiKeyDto {
   id: string;
@@ -48,13 +66,16 @@ export interface DeveloperApiKeyDto {
   revoked_at: string | null;
 }
 
-interface AnalyticsPoint {
-  time: string;
-  apiCalls: number;
-  errors: number;
-}
-
 type SnippetLang = "curl" | "python" | "php";
+
+const AR_NUMBER_FORMATTER = new Intl.NumberFormat("ar-DZ");
+const EN_NUMBER_FORMATTER = new Intl.NumberFormat("en-US");
+
+const SNIPPET_TABS: ReadonlyArray<{ id: SnippetLang; label: string }> = [
+  { id: "curl", label: "cURL" },
+  { id: "python", label: "Python" },
+  { id: "php", label: "PHP" },
+];
 
 const BASE_ANALYTICS_TODAY: AnalyticsPoint[] = [
   { time: "00:00", apiCalls: 1120, errors: 8 },
@@ -230,33 +251,36 @@ export function DeveloperSettingsDashboard({
   const [snippetLang, setSnippetLang] = useState<SnippetLang>("curl");
   const [copiedSnippet, setCopiedSnippet] = useState(false);
   const [timeframe, setTimeframe] = useState<"today" | "week">("today");
-  const [chartMounted, setChartMounted] = useState(false);
   const [extraCallsOffset, setExtraCallsOffset] = useState(0);
 
-  useEffect(() => {
-    setChartMounted(true);
-  }, []);
-
-  const fetchKeys = useCallback(async () => {
+  const fetchKeys = useCallback(async (signal?: AbortSignal) => {
     setLoadingKeys(true);
     try {
       const res = await fetch("/api/v1/institutions/api-keys", {
         cache: "no-store",
+        signal,
       });
       if (!res.ok) return;
       const data = await res.json();
-      if (Array.isArray(data.keys)) {
+      if (!signal?.aborted && Array.isArray(data.keys)) {
         setKeys(data.keys);
       }
-    } catch {
+    } catch (err) {
+      if ((err as Error)?.name === "AbortError" || signal?.aborted) {
+        return;
+      }
       // Offline preview fallback
     } finally {
-      setLoadingKeys(false);
+      if (!signal?.aborted) {
+        setLoadingKeys(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    fetchKeys();
+    const controller = new AbortController();
+    fetchKeys(controller.signal);
+    return () => controller.abort();
   }, [fetchKeys]);
 
   const handleGenerateKey = async (e: React.FormEvent) => {
@@ -401,23 +425,21 @@ echo $response;`,
     );
   }, [timeframe, extraCallsOffset]);
 
-  const totalCalls = useMemo(
-    () => chartData.reduce((acc, p) => acc + p.apiCalls, 0),
-    [chartData]
-  );
-  const totalErrors = useMemo(
-    () => chartData.reduce((acc, p) => acc + p.errors, 0),
-    [chartData]
-  );
-  const successRate = useMemo(() => {
-    if (totalCalls === 0) return "100.0%";
-    return `${(((totalCalls - totalErrors) / totalCalls) * 100).toFixed(2)}%`;
-  }, [totalCalls, totalErrors]);
+  const { totalCalls, totalErrors, successRate } = useMemo(() => {
+    let calls = 0;
+    let errs = 0;
+    for (const p of chartData) {
+      calls += p.apiCalls;
+      errs += p.errors;
+    }
+    const rate =
+      calls === 0
+        ? "100.0%"
+        : `${(((calls - errs) / calls) * 100).toFixed(2)}%`;
+    return { totalCalls: calls, totalErrors: errs, successRate: rate };
+  }, [chartData]);
 
-  const numberFormatter = useMemo(
-    () => new Intl.NumberFormat(isAr ? "ar-DZ" : "en-US"),
-    [isAr]
-  );
+  const numberFormatter = isAr ? AR_NUMBER_FORMATTER : EN_NUMBER_FORMATTER;
 
   return (
     <div
@@ -544,7 +566,7 @@ echo $response;`,
                   {kpi.label}
                 </span>
                 <span
-                  className={`rounded-full bg-gradient-to-r ${kpi.gradient} px-2 py-0.5 text-[10px] font-extrabold text-white`}
+                  className={`rounded-full bg-gradient-to-r ${kpi.gradient} px-2 py-0.5 text-xs font-extrabold text-white`}
                 >
                   {kpi.badge}
                 </span>
@@ -579,22 +601,30 @@ echo $response;`,
               onSubmit={handleGenerateKey}
               className="flex flex-wrap items-center gap-2.5"
             >
-              <div className="flex rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50/70 dark:bg-[#0a232e] p-1">
+              <ToggleGroup
+                type="single"
+                value={newKeyEnv}
+                onValueChange={(val) => {
+                  if (val === "live" || val === "test") setNewKeyEnv(val);
+                }}
+                className="rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50/70 dark:bg-[#0a232e] p-1 gap-1"
+              >
                 {(["live", "test"] as const).map((env) => (
-                  <button
+                  <ToggleGroupItem
                     key={env}
-                    type="button"
-                    onClick={() => setNewKeyEnv(env)}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                    value={env}
+                    size="sm"
+                    className={cn(
+                      "rounded-lg! px-3 py-1.5 text-xs font-bold border-0!",
                       newKeyEnv === env
-                        ? "bg-teal-600 text-white shadow-sm"
+                        ? "bg-teal-600! text-white! shadow-sm"
                         : "text-teal-800 dark:text-teal-200 hover:bg-teal-100 dark:hover:bg-teal-900/60"
-                    }`}
+                    )}
                   >
                     {env === "live" ? t.envLive : t.envTest}
-                  </button>
+                  </ToggleGroupItem>
                 ))}
-              </div>
+              </ToggleGroup>
 
               <input
                 type="text"
@@ -610,9 +640,9 @@ echo $response;`,
                 className="inline-flex h-10 items-center gap-2 rounded-xl bg-gradient-to-r from-teal-600 to-cyan-600 px-4 text-xs font-extrabold text-white shadow-md shadow-teal-600/20 transition hover:from-teal-700 hover:to-cyan-700 focus:outline-none focus:ring-4 focus:ring-teal-500/30 disabled:opacity-60"
               >
                 {generating ? (
-                  <RefreshCw className="h-4 w-4 animate-spin" />
+                  <Spinner className="size-4" />
                 ) : (
-                  <Plus className="h-4 w-4" />
+                  <Plus className="size-4" />
                 )}
                 <span>{generating ? t.generatingBtn : t.generateBtn}</span>
               </button>
@@ -688,11 +718,17 @@ echo $response;`,
               Loading...
             </div>
           ) : keys.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-teal-200 dark:border-teal-800 bg-teal-50/40 dark:bg-teal-950/30 py-8 text-center text-xs font-semibold text-slate-500 dark:text-slate-400">
-              {t.emptyKeys}
-            </div>
+            <Empty className="rounded-2xl border border-teal-200 dark:border-teal-800 bg-teal-50/40 dark:bg-teal-950/30 py-8">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <KeyRound />
+                </EmptyMedia>
+                <EmptyTitle>{t.keysHeading}</EmptyTitle>
+                <EmptyDescription>{t.emptyKeys}</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
           ) : (
-            <div className="space-y-3">
+            <div className="flex flex-col gap-3">
               {keys.map((item) => {
                 const isRevealedHere = revealedSecret?.keyId === item.id;
                 const displaySecretOrMask = isRevealedHere
@@ -717,7 +753,7 @@ echo $response;`,
                           {item.label}
                         </span>
                         <span
-                          className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold ${
+                          className={`rounded-full px-2.5 py-0.5 font-mono text-xs font-bold ${
                             item.environment === "live"
                               ? "bg-teal-100 dark:bg-teal-950/80 text-teal-800 dark:text-teal-200 border border-teal-300 dark:border-teal-700"
                               : "bg-cyan-100 dark:bg-cyan-950/80 text-cyan-800 dark:text-cyan-200 border border-cyan-300 dark:border-cyan-700"
@@ -726,7 +762,7 @@ echo $response;`,
                           {item.environment === "live" ? "sc_live_" : "sc_test_"}
                         </span>
                         <span
-                          className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
                             item.is_active
                               ? "bg-teal-600 text-white"
                               : "bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 line-through"
@@ -745,7 +781,7 @@ echo $response;`,
                         </code>
                         <span
                           dir="ltr"
-                          className="font-mono text-[11px] text-slate-500 dark:text-slate-400"
+                          className="font-mono text-xs text-slate-500 dark:text-slate-400"
                         >
                           {t.shaLabel} {item.sha256_preview}
                         </span>
@@ -812,30 +848,39 @@ echo $response;`,
                 </p>
               </div>
 
-              <div className="flex rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50/70 dark:bg-[#0a232e] p-1">
-                <button
-                  type="button"
-                  onClick={() => setTimeframe("today")}
-                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+              <ToggleGroup
+                type="single"
+                value={timeframe}
+                onValueChange={(val) => {
+                  if (val === "today" || val === "week") setTimeframe(val);
+                }}
+                className="rounded-xl border border-teal-200 dark:border-teal-800 bg-teal-50/70 dark:bg-[#0a232e] p-1 gap-1"
+              >
+                <ToggleGroupItem
+                  value="today"
+                  size="sm"
+                  className={cn(
+                    "rounded-lg! px-2.5 py-1 text-xs font-bold border-0!",
                     timeframe === "today"
-                      ? "bg-teal-600 text-white shadow-sm"
+                      ? "bg-teal-600! text-white! shadow-sm"
                       : "text-teal-800 dark:text-teal-200 hover:bg-teal-100 dark:hover:bg-teal-900/60"
-                  }`}
+                  )}
                 >
                   {t.timeframeToday}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTimeframe("week")}
-                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="week"
+                  size="sm"
+                  className={cn(
+                    "rounded-lg! px-2.5 py-1 text-xs font-bold border-0!",
                     timeframe === "week"
-                      ? "bg-teal-600 text-white shadow-sm"
+                      ? "bg-teal-600! text-white! shadow-sm"
                       : "text-teal-800 dark:text-teal-200 hover:bg-teal-100 dark:hover:bg-teal-900/60"
-                  }`}
+                  )}
                 >
                   {t.timeframeWeek}
-                </button>
-              </div>
+                </ToggleGroupItem>
+              </ToggleGroup>
             </div>
 
             {/* Chart Legend */}
@@ -851,97 +896,12 @@ echo $response;`,
             </div>
 
             <div dir="ltr" className="h-[290px] w-full">
-              {chartMounted ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart
-                    data={chartData}
-                    margin={{ top: 10, right: 12, left: -12, bottom: 0 }}
-                  >
-                    <defs>
-                      <linearGradient
-                        id="tealCallsGradient"
-                        x1="0"
-                        y1="0"
-                        x2="0"
-                        y2="1"
-                      >
-                        <stop offset="5%" stopColor="#0d9488" stopOpacity={0.42} />
-                        <stop offset="95%" stopColor="#14b8a6" stopOpacity={0.02} />
-                      </linearGradient>
-                      <linearGradient
-                        id="cyanErrorsGradient"
-                        x1="0"
-                        y1="0"
-                        x2="0"
-                        y2="1"
-                      >
-                        <stop offset="5%" stopColor="#06b6d4" stopOpacity={0.45} />
-                        <stop offset="95%" stopColor="#22d3ee" stopOpacity={0.04} />
-                      </linearGradient>
-                    </defs>
-
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      stroke={isDark ? "#133c48" : "#ccfbf1"}
-                      vertical={false}
-                    />
-                    <XAxis
-                      dataKey="time"
-                      tick={{
-                        fontSize: 11,
-                        fill: isDark ? "#94b8be" : "#475569",
-                        fontWeight: 600,
-                      }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      tick={{
-                        fontSize: 11,
-                        fill: isDark ? "#94b8be" : "#475569",
-                        fontWeight: 600,
-                      }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: "#042f2e",
-                        borderColor: "#14b8a6",
-                        borderRadius: "14px",
-                        color: "#f0fdfa",
-                        fontSize: "12px",
-                        fontWeight: 700,
-                      }}
-                      itemStyle={{ color: "#99f6e4" }}
-                      labelStyle={{ color: "#5eead4", marginBottom: "4px" }}
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="apiCalls"
-                      name={t.legendCalls}
-                      stroke="#0d9488"
-                      strokeWidth={2.5}
-                      fillOpacity={1}
-                      fill="url(#tealCallsGradient)"
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="errors"
-                      name={t.legendErrors}
-                      stroke="#06b6d4"
-                      strokeWidth={2.5}
-                      strokeDasharray="4 3"
-                      fillOpacity={1}
-                      fill="url(#cyanErrorsGradient)"
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className="flex h-full items-center justify-center rounded-2xl bg-teal-50/50 dark:bg-teal-950/30 text-xs font-bold text-teal-700 dark:text-teal-300">
-                  Loading Chart...
-                </div>
-              )}
+              <DeveloperAnalyticsChart
+                data={chartData}
+                isDark={isDark}
+                legendCalls={t.legendCalls}
+                legendErrors={t.legendErrors}
+              />
             </div>
           </section>
 
@@ -963,28 +923,30 @@ echo $response;`,
 
             {/* Language Tabs + Copy Button */}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-teal-200/80 dark:border-teal-800 bg-teal-50/60 dark:bg-[#0a232e] p-1.5">
-              <div className="flex items-center gap-1">
-                {(
-                  [
-                    { id: "curl", label: "cURL" },
-                    { id: "python", label: "Python" },
-                    { id: "php", label: "PHP" },
-                  ] as { id: SnippetLang; label: string }[]
-                ).map((tab) => (
-                  <button
+              <ToggleGroup
+                type="single"
+                value={snippetLang}
+                onValueChange={(val) => {
+                  if (val) setSnippetLang(val as SnippetLang);
+                }}
+                className="flex items-center gap-1"
+              >
+                {SNIPPET_TABS.map((tab) => (
+                  <ToggleGroupItem
                     key={tab.id}
-                    type="button"
-                    onClick={() => setSnippetLang(tab.id)}
-                    className={`rounded-xl px-3.5 py-1.5 font-mono text-xs font-extrabold transition ${
+                    value={tab.id}
+                    size="sm"
+                    className={cn(
+                      "rounded-xl! px-3.5 py-1.5 font-mono text-xs font-extrabold transition border-0!",
                       snippetLang === tab.id
-                        ? "bg-gradient-to-r from-teal-600 to-cyan-600 text-white shadow-sm"
+                        ? "bg-gradient-to-r from-teal-600 to-cyan-600 text-white! shadow-sm"
                         : "text-teal-800 dark:text-teal-200 hover:bg-white dark:hover:bg-teal-900/60"
-                    }`}
+                    )}
                   >
                     {tab.label}
-                  </button>
+                  </ToggleGroupItem>
                 ))}
-              </div>
+              </ToggleGroup>
 
               <button
                 type="button"

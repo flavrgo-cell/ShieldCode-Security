@@ -2,21 +2,13 @@
 
 import React from "react";
 import { flushSync } from "react-dom";
-import { AnimatePresence, LazyMotion, domAnimation, m } from "framer-motion";
 import { Moon, Sun } from "lucide-react";
 import { type Theme, useTheme } from "@/components/theme-provider";
 import { useI18n } from "@/lib/i18n";
 
-const ICON_SPRING = {
-  type: "spring" as const,
-  stiffness: 200,
-  damping: 10,
-};
-
 /**
  * Lightweight Theme Toggle powered by the native View Transitions API.
- * Uses `document.startViewTransition` for a GPU-composited 300ms circular clip-path wipe,
- * while isolating Framer Motion spring physics strictly to the Sun/Moon SVG icons.
+ * Uses `document.startViewTransition` for a GPU-composited 300ms circular clip-path wipe.
  */
 export function triggerViewTransitionTheme(
   currentTheme: Theme,
@@ -95,36 +87,18 @@ export const ThemeToggle = React.memo(function ThemeToggle({
           : "Switch to Dark Mode"
       }
       aria-pressed={isDark}
-      className={`group relative inline-flex h-9 items-center gap-2 overflow-hidden rounded-xl border border-teal-500/35 bg-teal-50/90 px-3 text-xs font-bold tracking-tight text-teal-900 ring-1 ring-teal-500/15 shadow-xs active:scale-95 hover:border-teal-500/60 hover:bg-teal-100/90 dark:border-white/10 dark:bg-slate-900/80 dark:ring-white/10 dark:text-cyan-300 dark:hover:border-cyan-400/50 dark:hover:bg-slate-900/95 transition-colors duration-150 ${className}`}
+      className={`group relative inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 overflow-hidden rounded-xl border border-[#cbe8e5] bg-white/85 px-2.5 sm:px-3.5 text-xs font-bold tracking-tight text-[#0b1e23] shadow-xs active:scale-95 hover:border-teal-600/60 hover:bg-[#e6f7f5] dark:border-[#133c48] dark:bg-[#0b2630]/85 dark:text-[#ecfeff] dark:hover:border-cyan-400/50 dark:hover:bg-[#0b2630] transition-colors duration-150 cursor-pointer ${className}`}
     >
-      <span className="relative flex h-4 w-4 items-center justify-center">
-        <LazyMotion features={domAnimation} strict>
-          <AnimatePresence mode="wait" initial={false}>
-            {isDark ? (
-              <m.span
-                key="moon-icon"
-                initial={{ rotate: 90, scale: 0, opacity: 0 }}
-                animate={{ rotate: 0, scale: 1, opacity: 1 }}
-                exit={{ rotate: -90, scale: 0, opacity: 0 }}
-                transition={ICON_SPRING}
-                className="flex items-center justify-center text-cyan-300 drop-shadow-[0_0_8px_rgba(34,211,238,0.6)]"
-              >
-                <Moon className="h-4 w-4" strokeWidth={2.2} />
-              </m.span>
-            ) : (
-              <m.span
-                key="sun-icon"
-                initial={{ rotate: 90, scale: 0, opacity: 0 }}
-                animate={{ rotate: 0, scale: 1, opacity: 1 }}
-                exit={{ rotate: -90, scale: 0, opacity: 0 }}
-                transition={ICON_SPRING}
-                className="flex items-center justify-center text-teal-600 drop-shadow-[0_0_8px_rgba(13,148,136,0.5)]"
-              >
-                <Sun className="h-4 w-4" strokeWidth={2.2} />
-              </m.span>
-            )}
-          </AnimatePresence>
-        </LazyMotion>
+      <span className="relative flex h-4 w-4 items-center justify-center shrink-0">
+        {isDark ? (
+          <span className="flex items-center justify-center text-cyan-300">
+            <Moon className="h-4 w-4" strokeWidth={2.2} />
+          </span>
+        ) : (
+          <span className="flex items-center justify-center text-teal-600">
+            <Sun className="h-4 w-4" strokeWidth={2.2} />
+          </span>
+        )}
       </span>
 
       <span className="hidden sm:inline" data-theme={theme}>

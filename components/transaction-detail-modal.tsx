@@ -32,6 +32,33 @@ interface TransactionDetailModalProps {
   onClose: () => void;
 }
 
+const DETAIL_DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+const CURRENCY_FORMATTERS = new Map<string, Intl.NumberFormat>();
+
+function formatDate(date: string) {
+  return DETAIL_DATE_FORMATTER.format(new Date(date));
+}
+
+function formatCurrency(amount: number, currency = "USD") {
+  let fmt = CURRENCY_FORMATTERS.get(currency);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+    });
+    CURRENCY_FORMATTERS.set(currency, fmt);
+  }
+  return fmt.format(amount);
+}
+
 export function TransactionDetailModal({ transaction, onClose }: TransactionDetailModalProps) {
   const [imageLoading, setImageLoading] = useState(true);
 
@@ -40,52 +67,34 @@ export function TransactionDetailModal({ transaction, onClose }: TransactionDeta
       case "pending":
         return (
           <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30">
-            <Clock className="w-3 h-3 mr-1" />
+            <Clock className="size-3 me-1" />
             Pending Verification
           </Badge>
         );
       case "approved":
         return (
           <Badge className="bg-emerald-500/10 text-emerald-600 border-emerald-500/30">
-            <CheckCircle className="w-3 h-3 mr-1" />
+            <CheckCircle className="size-3 me-1" />
             Approved
           </Badge>
         );
       case "rejected":
         return (
           <Badge className="bg-red-500/10 text-red-600 border-red-500/30">
-            <XCircle className="w-3 h-3 mr-1" />
+            <XCircle className="size-3 me-1" />
             Rejected
           </Badge>
         );
       case "expired":
         return (
           <Badge variant="secondary">
-            <AlertTriangle className="w-3 h-3 mr-1" />
+            <AlertTriangle className="size-3 me-1" />
             Expired
           </Badge>
         );
       default:
         return <Badge variant="outline">{status}</Badge>;
     }
-  };
-
-  const formatDate = (date: string) => {
-    return new Date(date).toLocaleString("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  };
-
-  const formatCurrency = (amount: number, currency = "USD") => {
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency,
-    }).format(amount);
   };
 
   const verifyUrl = `${typeof window !== "undefined" ? window.location.origin : ""}/verify?token=${transaction.verification_token}`;

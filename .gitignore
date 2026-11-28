@@ -1,7 +1,7 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
-# dependencies
-/node_modules
+# dependencies (root & nested apps like mobile-app / video-pitch)
+node_modules/
 
 # next.js
 /.next/
@@ -17,6 +17,9 @@ yarn-error.log*
 .pnpm-debug.log*
 
 # env files
+.env
+.env.local
+.env.*.local
 .env*
 !.env.example
 
@@ -27,3 +30,15 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 /shieldcode
+
+# local editor & AI agent tool directories
+.agent/
+.agents/
+.claude/
+.gemini/
+.hermes/
+.impeccable/
+.mcp.json
+.vscode/
+_bmad/
+_bmad-output/

@@ -7,6 +7,7 @@ import React, {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -33,17 +34,17 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>("light");
   const [mounted, setMounted] = useState(false);
+  const hasExplicitPreferenceRef = useRef(false);
 
   // 1. Read saved preference from localStorage (or OS prefers-color-scheme) on mount
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    let hasExplicitPreference = false;
     try {
       const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
       if (stored === "light" || stored === "dark") {
         setThemeState(stored);
-        hasExplicitPreference = true;
+        hasExplicitPreferenceRef.current = true;
       } else {
         const prefersDark = window.matchMedia(OS_DARK_MEDIA_QUERY).matches;
         setThemeState(prefersDark ? "dark" : "light");
@@ -58,7 +59,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const media = window.matchMedia(OS_DARK_MEDIA_QUERY);
     const handleOsChange = (event: MediaQueryListEvent) => {
       try {
-        if (!window.localStorage.getItem(THEME_STORAGE_KEY) && !hasExplicitPreference) {
+        if (!window.localStorage.getItem(THEME_STORAGE_KEY) && !hasExplicitPreferenceRef.current) {
           setThemeState(event.matches ? "dark" : "light");
         }
       } catch {
@@ -83,23 +84,27 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     root.style.colorScheme = theme;
   }, [theme, mounted]);
 
-  // 3. Persist theme preference asynchronously to localStorage
-  useEffect(() => {
-    if (!mounted || typeof window === "undefined") return;
-
+  const setTheme = useCallback((next: Theme) => {
+    hasExplicitPreferenceRef.current = true;
+    setThemeState(next);
     try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+      window.localStorage.setItem(THEME_STORAGE_KEY, next);
     } catch {
       // Ignore quota / privacy mode storage errors
     }
-  }, [theme, mounted]);
-
-  const setTheme = useCallback((next: Theme) => {
-    setThemeState(next);
   }, []);
 
   const toggleTheme = useCallback(() => {
-    setThemeState((prev) => (prev === "dark" ? "light" : "dark"));
+    hasExplicitPreferenceRef.current = true;
+    setThemeState((prev) => {
+      const next: Theme = prev === "dark" ? "light" : "dark";
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        // Ignore quota / privacy mode storage errors
+      }
+      return next;
+    });
   }, []);
 
   const value = useMemo<ThemeContextValue>(

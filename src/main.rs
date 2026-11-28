@@ -1,11 +1,12 @@
 #![forbid(unsafe_code)]
 #![warn(clippy::all, rust_2018_idioms)]
 
+use std::str::FromStr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use secrecy::ExposeSecret;
-use sqlx::postgres::PgPoolOptions;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions, PgSslMode};
 use tokio::net::TcpListener;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
@@ -44,10 +45,26 @@ async fn main() -> anyhow::Result<()> {
         "Initializing ShieldCode Public SaaS & B2B Anti-Phishing Code Vault"
     );
 
+    let db_url = config.database_url.expose_secret();
+    let mut connect_options = PgConnectOptions::from_str(db_url)?;
+    let lower_url = db_url.to_ascii_lowercase();
+    let is_supabase_host = lower_url.contains("supabase.co")
+        || lower_url.contains("supabase.com")
+        || lower_url.contains("pooler.supabase");
+    let uses_transaction_pooler =
+        lower_url.contains(":6543") || lower_url.contains("pgbouncer=true");
+
+    if is_supabase_host && !lower_url.contains("sslmode=disable") {
+        connect_options = connect_options.ssl_mode(PgSslMode::Require);
+    }
+    if uses_transaction_pooler {
+        connect_options = connect_options.statement_cache_capacity(0);
+    }
+
     let pg_pool = PgPoolOptions::new()
         .max_connections(config.max_db_connections)
-        .acquire_timeout(Duration::from_secs(5))
-        .connect(config.database_url.expose_secret())
+        .acquire_timeout(Duration::from_secs(10))
+        .connect_with(connect_options)
         .await?;
 
     sqlx::migrate!("./migrations").run(&pg_pool).await?;
@@ -59,7 +76,14 @@ async fn main() -> anyhow::Result<()> {
     let link_repo: Arc<dyn SecureLinkRepository> =
         Arc::new(PostgresSecureLinkRepository::new(pg_pool));
     let secure_links = Arc::new(SecureLinkService::new(link_repo, config.secure_links.clone()));
-    let crypto: Arc<dyn VaultCryptoPort> = Arc::new(Aes256GcmVaultCrypto::new(master_key));
+    let crypto: Arc<dyn VaultCryptoPort> = Arc::new(
+        Aes256GcmVaultCrypto::new(master_key).with_supabase_jwt_secret(
+            config
+                .supabase_jwt_secret
+                .as_ref()
+                .map(|s| s.expose_secret().as_str()),
+        ),
+    );
     let email_mailer: Arc<dyn EmailDeliveryPort> = Arc::new(LettreSmtpMailer::new(&config.smtp)?);
     let sms_gateway: Arc<dyn SmsGatewayPort> =
         Arc::new(ReqwestSmsGateway::new(&config.sms_gateway)?);

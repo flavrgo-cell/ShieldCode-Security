@@ -9,6 +9,7 @@ import React, {
   useState,
 } from "react";
 import type { SupportedLocale } from "@/lib/currency";
+import { DirectionProvider } from "@/components/ui/direction";
 
 /**
  * Strict Algerian Market Localization:
@@ -49,23 +50,23 @@ interface TranslationDictionary {
 const TRANSLATIONS: Record<SupportedLocale, TranslationDictionary> = {
   ar: {
     brandSubtitle: "محمي بواسطة SecurePay • المنصة الجزائرية الموحدة لكافة المعاملات",
-    navDeliveryPhrase: "1. رمز الأمان الشامل",
-    navEdahabia: "2. البطاقة الذهبية",
-    navStore: "3. المتجر والمعاملات",
+    navDeliveryPhrase: "رمز الأمان الشامل",
+    navEdahabia: "درع البطاقة الذهبية",
+    navStore: "المتجر والدفع البيومتري",
     navOnboarding: "التوثيق (5 خطوات)",
-    navVault: "4. محاكي الهاتف الفوري",
-    navDeveloper: "بوابة المطورين API",
+    navVault: "محاكي الهاتف الفوري",
+    navDeveloper: "بوابة المطورين والـ API",
     verifiedBadge: "البريد والهاتف موثقان",
     secureCheckout: "معاملات آمنة",
     heroBadge: "حماية شاملة ضد التصيد والاحتيال",
-    heroTitle: "أمان شامل لمعاملاتك البنكية والمالية والتوصيل وكل معاملاتك",
+    heroTitle: "حماية شاملة لمعاملاتك البنكية والدفع الإلكتروني وتوصيل الطرود",
     heroSubtitle:
-      "جميع معاملاتك البنكية، التحويلات المالية، التوصيل، تسديد الفواتير، وكافة المعاملات الرقمية محمية بنظام التحقق الفوري بالصورة ورمز الأمان الشخصي الشامل.",
+      "كافة تحويلاتك البنكية، مدفوعات البطاقة الذهبية، وطلبات التوصيل محمية بالتحقق البيومتري المباشر وكلمة الأمان السرية الخاصة بك.",
     ctaOnboarding: "توثيق البريد والهاتف (5 خطوات)",
     ctaVault: "إعداد رمز الأمان (Vault)",
     featuredProducts: "المنتجات المميزة",
     addToCart: "أضف إلى السلة",
-    buyNow: "اشترِ الآن",
+    buyNow: "شراء آمن",
     reviewsLabel: "تقييم",
     howItWorksTitle: "كيف يحميك نظام SecurePay؟",
     testAccountsTitle: "حسابات تجريبية (الجزائر)",
@@ -78,23 +79,23 @@ const TRANSLATIONS: Record<SupportedLocale, TranslationDictionary> = {
   },
   en: {
     brandSubtitle: "Protected by SecurePay • Unified Platform for All Transactions",
-    navDeliveryPhrase: "1. Universal Phrase",
-    navEdahabia: "2. Edahabia Card",
-    navStore: "3. Store & Transactions",
+    navDeliveryPhrase: "Universal Security Phrase",
+    navEdahabia: "Edahabia Card Shield",
+    navStore: "Store & Biometric Pay",
     navOnboarding: "Onboarding (5 Steps)",
-    navVault: "4. Live Phone Simulator",
-    navDeveloper: "Developer Settings",
+    navVault: "Live Phone Simulator",
+    navDeveloper: "Developer API Portal",
     verifiedBadge: "Email & Phone Verified",
     secureCheckout: "Secure Transactions",
     heroBadge: "Universal Anti-Phishing Protection Active",
-    heroTitle: "Universal Security for Banking, Finance, Delivery & Every Transaction",
+    heroTitle: "Complete Protection for Banking, Card Payments, and Parcel Delivery",
     heroSubtitle:
-      "Every banking transfer, financial operation, delivery, bill payment, and digital transaction is protected by real-time selfie verification and your Universal Security Phrase.",
+      "Every bank transfer, Edahabia payment, and delivery confirmation is verified with a live selfie check and your personal anti-phishing phrase.",
     ctaOnboarding: "Email & Phone Verification (5-Step Onboarding)",
     ctaVault: "Configure Security Code (Vault)",
     featuredProducts: "Featured Products",
     addToCart: "Add to Cart",
-    buyNow: "Buy Now",
+    buyNow: "Secure Buy",
     reviewsLabel: "reviews",
     howItWorksTitle: "How SecurePay Protects You",
     testAccountsTitle: "Test Accounts (Algeria)",
@@ -123,9 +124,13 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved === "ar" || saved === "en") {
-      setLocaleState(saved);
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved === "ar" || saved === "en") {
+        setLocaleState(saved);
+      }
+    } catch {
+      // Ignore storage access errors in restricted environments
     }
   }, []);
 
@@ -136,19 +141,37 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     const root = document.documentElement;
     root.lang = locale;
     root.dir = dir;
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(STORAGE_KEY, locale);
-    }
   }, [locale, dir]);
 
   const setLocale = useCallback((next: SupportedLocale) => {
     if (next === "ar" || next === "en") {
       setLocaleState(next);
+      if (typeof document !== "undefined") {
+        document.documentElement.lang = next;
+        document.documentElement.dir = next === "ar" ? "rtl" : "ltr";
+      }
+      try {
+        window.localStorage.setItem(STORAGE_KEY, next);
+      } catch {
+        // Ignore storage write errors
+      }
     }
   }, []);
 
   const toggleLocale = useCallback(() => {
-    setLocaleState((prev) => (prev === "ar" ? "en" : "ar"));
+    setLocaleState((prev) => {
+      const next: SupportedLocale = prev === "ar" ? "en" : "ar";
+      if (typeof document !== "undefined") {
+        document.documentElement.lang = next;
+        document.documentElement.dir = next === "ar" ? "rtl" : "ltr";
+      }
+      try {
+        window.localStorage.setItem(STORAGE_KEY, next);
+      } catch {
+        // Ignore storage write errors
+      }
+      return next;
+    });
   }, []);
 
   const t = useCallback(
@@ -168,7 +191,11 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     [locale, dir, setLocale, toggleLocale, t]
   );
 
-  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+  return (
+    <I18nContext.Provider value={value}>
+      <DirectionProvider dir={dir}>{children}</DirectionProvider>
+    </I18nContext.Provider>
+  );
 }
 
 export function useI18n(): I18nContextValue {

@@ -1,6 +1,23 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { isSupabaseConfigured } from '@/lib/supabase/api'
+import { getServerSupabase, isSupabaseConfigured } from '@/lib/supabase/api'
+
+function logVerificationAfter(entry: {
+  transaction_id: string
+  action: string
+  ip_address?: string | null
+  user_agent?: string | null
+}) {
+  after(async () => {
+    try {
+      const bgSupabase = getServerSupabase()
+      if (!bgSupabase) return
+      await bgSupabase.from('verification_logs').insert(entry)
+    } catch (err) {
+      console.error('Background verification log error:', err)
+    }
+  })
+}
 
 export async function GET(request: NextRequest) {
   const token = request.nextUrl.searchParams.get('token')
@@ -16,6 +33,8 @@ export async function GET(request: NextRequest) {
     )
   }
 
+  const ipAddress = request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip')
+  const userAgent = request.headers.get('user-agent')
   const supabase = await createClient()
 
   // Fetch the transaction
@@ -38,9 +57,9 @@ export async function GET(request: NextRequest) {
         .update({ status: 'expired' })
         .eq('id', transaction.id)
 
-      await supabase.from('verification_logs').insert({
+      logVerificationAfter({
         transaction_id: transaction.id,
-        action: 'expired'
+        action: 'expired',
       })
     }
     return NextResponse.json({ status: 'expired' }, { status: 410 })
@@ -68,12 +87,12 @@ export async function GET(request: NextRequest) {
     .eq('account_id', transaction.account_id)
     .single()
 
-  // Log email opened
-  await supabase.from('verification_logs').insert({
+  // Log email opened after response is sent
+  logVerificationAfter({
     transaction_id: transaction.id,
     action: 'email_opened',
-    ip_address: request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip'),
-    user_agent: request.headers.get('user-agent')
+    ip_address: ipAddress,
+    user_agent: userAgent,
   })
 
   return NextResponse.json({
@@ -107,6 +126,8 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    const ipAddress = request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip')
+    const userAgent = request.headers.get('user-agent')
     const supabase = await createClient()
 
     // Fetch the transaction
@@ -161,12 +182,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to update transaction' }, { status: 500 })
     }
 
-    // Log the action
-    await supabase.from('verification_logs').insert({
+    // Log the action after response is sent
+    logVerificationAfter({
       transaction_id: transaction.id,
       action: action === 'approve' ? 'approved' : 'rejected',
-      ip_address: request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip'),
-      user_agent: request.headers.get('user-agent')
+      ip_address: ipAddress,
+      user_agent: userAgent,
     })
 
     return NextResponse.json({

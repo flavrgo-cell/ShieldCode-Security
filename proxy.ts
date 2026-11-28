@@ -1,10 +1,16 @@
 import { updateSession } from '@/lib/supabase/proxy'
 import { NextResponse, type NextRequest } from 'next/server'
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   if (request.method === 'POST' && request.nextUrl.pathname === '/register') {
     const url = request.nextUrl.clone()
     url.pathname = '/api/v1/auth/register'
+    return NextResponse.rewrite(url)
+  }
+
+  if (request.method === 'POST' && request.nextUrl.pathname === '/login') {
+    const url = request.nextUrl.clone()
+    url.pathname = '/api/v1/auth/login'
     return NextResponse.rewrite(url)
   }
 

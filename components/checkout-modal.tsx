@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { m, useReducedMotion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,6 +21,8 @@ import {
   Building2,
   X,
   Check,
+  Copy,
+  Printer,
   Sparkles,
   Camera,
 } from "lucide-react";
@@ -111,6 +114,7 @@ const PAYMENT_OPTIONS: PaymentOption[] = [
 export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
   const { locale, dir } = useI18n();
   const isAr = locale === "ar";
+  const prefersReduced = useReducedMotion();
 
   const [step, setStep] = useState<Step>("details");
   const [provider, setProvider] = useState<Provider>("edahabia");
@@ -119,6 +123,7 @@ export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
   const [error, setError] = useState<string | null>(null);
   const [transactionId, setTransactionId] = useState<string | null>(null);
   const [antiPhishingCode, setAntiPhishingCode] = useState<string | null>(null);
+  const [copiedReceipt, setCopiedReceipt] = useState(false);
   const [linkedAccounts, setLinkedAccounts] = useState<
     Array<{ account_id: string; provider: Provider; institution_name: string }>
   >([]);
@@ -192,8 +197,8 @@ export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
     if (!accountId.trim()) {
       setError(
         isAr
-          ? "يرجى إدخال رقم الحساب أو البطاقة للمتابعة"
-          : "Please enter your account ID or card number"
+          ? "أدخل رقم البطاقة أو اختر أحد الحسابات المسجلة أدناه للمتابعة."
+          : "Enter your card/account number or select a saved account chip below to continue."
       );
       return;
     }
@@ -223,18 +228,33 @@ export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
       try {
         data = JSON.parse(text);
       } catch {
-        throw new Error(`Server error: ${text.substring(0, 100)}`);
+        throw new Error(
+          isAr
+            ? "تعذر الاتصال بخادم التحقق حالياً. يرجى المحاولة مرة أخرى."
+            : "Unable to reach the verification server. Please try again."
+        );
       }
 
       if (!response.ok) {
-        throw new Error(data.error || (isAr ? "فشلت معالجة عملية الدفع" : "Failed to process payment"));
+        throw new Error(
+          data.error ||
+            (isAr
+              ? "تعذر التحقق من رقم الحساب المدخل. تأكد من اختيار حساب مسجل."
+              : "Could not verify the entered account ID. Make sure you selected a registered account.")
+        );
       }
 
       setTransactionId(data.transactionId);
       setAntiPhishingCode(data.antiPhishingCode);
       setStep("pending");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "An unexpected error occurred");
+      setError(
+        err instanceof Error
+          ? err.message
+          : isAr
+          ? "حدث خطأ غير متوقع أثناء إرسال طلب التحقق. يرجى المحاولة مجدداً."
+          : "An unexpected error occurred while submitting verification. Please try again."
+      );
       setStep("error");
     } finally {
       setIsSubmitting(false);
@@ -246,18 +266,51 @@ export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
   };
 
   return (
-    <div
+    <m.div
       dir={dir}
-      className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto p-4 sm:p-6 bg-slate-950/65 backdrop-blur-xs animate-in fade-in duration-150"
+      initial={{ opacity: 0 }}
+      animate={{
+        opacity: 1,
+        transition: { duration: prefersReduced ? 0.12 : 0.2, ease: [0.16, 1, 0.3, 1] },
+      }}
+      exit={{
+        opacity: 0,
+        transition: { duration: 0.14, ease: [0.16, 1, 0.3, 1] },
+      }}
+      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center overflow-y-auto p-0 sm:p-6 bg-slate-950/65 backdrop-blur-xs"
     >
-      {/* Modal Dialog Card */}
-      <div className="relative w-full max-w-xl overflow-hidden rounded-[32px] border border-teal-500/25 dark:border-white/10 bg-white dark:bg-[#061820] p-6 sm:p-8 shadow-2xl ring-1 ring-white/30 dark:ring-white/10 max-h-[92vh] overflow-y-auto">
+      {/* Modal Dialog Card (Bottom Sheet on mobile <640px, Centered Dialog on >=640px) */}
+      <m.div
+        id="checkout-modal-dialog"
+        initial={{
+          opacity: 0,
+          y: prefersReduced ? 0 : 12,
+          scale: prefersReduced ? 1 : 0.985,
+        }}
+        animate={{
+          opacity: 1,
+          y: 0,
+          scale: 1,
+          transition: {
+            duration: prefersReduced ? 0.12 : 0.24,
+            ease: [0.16, 1, 0.3, 1],
+          },
+        }}
+        exit={{
+          opacity: 0,
+          y: prefersReduced ? 0 : 8,
+          scale: prefersReduced ? 1 : 0.985,
+          transition: { duration: 0.15, ease: [0.16, 1, 0.3, 1] },
+        }}
+        className="print-receipt-surface relative w-full max-w-xl overflow-hidden rounded-t-3xl sm:rounded-3xl border border-teal-500/25 dark:border-white/10 bg-white dark:bg-[#061820] p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-8 shadow-2xl ring-1 ring-white/30 dark:ring-white/10 max-h-[92dvh] overflow-y-auto"
+      >
         {/* Close Button */}
         <button
+          id="checkout-modal-close-btn"
           type="button"
           onClick={onClose}
           aria-label={isAr ? "إغلاق النافذة" : "Close modal"}
-          className="absolute top-5 end-5 rounded-full p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer z-10"
+          className="absolute top-4 end-4 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer z-10"
         >
           <X className="w-5 h-5" />
         </button>
@@ -292,7 +345,7 @@ export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
                 className="w-16 h-16 sm:w-20 sm:h-20 object-cover rounded-xl shrink-0 shadow-sm border border-slate-200 dark:border-slate-800"
               />
               <div className="flex-1 min-w-0">
-                <span className="inline-block rounded-full bg-teal-100 dark:bg-teal-950/80 px-2 py-0.5 text-[10px] font-extrabold text-teal-800 dark:text-teal-300 mb-1">
+                <span className="inline-block rounded-full bg-teal-100 dark:bg-teal-950/80 px-2.5 py-0.5 text-xs font-extrabold text-teal-800 dark:text-teal-300 mb-1">
                   {isAr ? "المنتج المحدد" : "Selected Item"}
                 </span>
                 <h3 className="text-sm sm:text-base font-extrabold line-clamp-2 sm:line-clamp-1 text-slate-900 dark:text-white leading-tight">
@@ -310,7 +363,7 @@ export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
                 <Label className="text-sm font-extrabold text-slate-900 dark:text-white">
                   {isAr ? "طرق الدفع المعتمدة في المنصة:" : "Select Payment Method:"}
                 </Label>
-                <span className="text-[11px] font-bold text-teal-700 dark:text-cyan-300">
+                <span className="text-xs font-bold text-teal-700 dark:text-cyan-300">
                   {isAr ? "4 طرق رسمية متوفرة" : "4 Official Methods"}
                 </span>
               </div>
@@ -361,12 +414,12 @@ export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
                           <Check className="w-3.5 h-3.5" />
                         </div>
                       ) : (
-                        <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                        <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
                           {isAr ? opt.badgeAr : opt.badgeEn}
                         </span>
                       )}
                     </div>
-                    <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-snug">
+                    <p className="text-xs text-slate-600 dark:text-slate-400 leading-snug">
                       {isAr ? opt.descAr : opt.descEn}
                     </p>
                   </button>
@@ -395,7 +448,7 @@ export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
                       ? "معرف محفظة RedotPay:"
                       : "RedotPay Account ID:"}
                   </Label>
-                  <span className="text-[11px] font-mono text-teal-700 dark:text-teal-300 font-bold">
+                  <span className="text-xs font-mono text-teal-700 dark:text-teal-300 font-bold">
                     {provider.toUpperCase()}
                   </span>
                 </div>
@@ -421,7 +474,7 @@ export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
                 />
 
                 {/* Quick Auto-Fill Linked & Demo Accounts */}
-                <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[11px]">
+                <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs">
                   <span className="text-slate-500 dark:text-slate-400 font-medium">
                     {isAr ? "حسابات مسجلة (سريع):" : "Saved Accounts:"}
                   </span>
@@ -448,7 +501,7 @@ export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
                         setAccountId(item.label);
                         setError(null);
                       }}
-                      className={`font-mono text-[10.5px] px-2 py-0.5 rounded-lg border cursor-pointer transition-colors ${
+                      className={`min-h-[44px] sm:min-h-[38px] font-mono text-xs px-3 py-1.5 rounded-lg border cursor-pointer transition-colors ${
                         accountId === item.label
                           ? "bg-teal-500/20 text-teal-800 dark:text-cyan-300 border-teal-500 font-bold"
                           : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:bg-teal-50"
@@ -475,8 +528,8 @@ export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
                 <Camera className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
                 <span className="truncate sm:whitespace-normal">
                   {isAr
-                    ? "المتابعة إلى التحقق بكاميرا السيلفي 📸"
-                    : "Continue to Selfie Camera Verification 📸"}
+                    ? "المتابعة إلى التحقق بكاميرا السيلفي"
+                    : "Continue to Selfie Camera Verification"}
                 </span>
               </Button>
 
@@ -509,7 +562,7 @@ export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
                 <span>{isAr ? "الرجوع لطرق الدفع" : "Back to Payment Methods"}</span>
               </Button>
 
-              <span className="rounded-full bg-teal-100 dark:bg-teal-950/80 px-2.5 py-0.5 text-[10px] font-extrabold text-teal-800 dark:text-cyan-300">
+              <span className="rounded-full bg-teal-100 dark:bg-teal-950/80 px-2.5 py-0.5 text-xs font-extrabold text-teal-800 dark:text-cyan-300">
                 {isAr ? "المرحلة 2: التحقق البيومتري" : "Stage 2: Biometric Verification"}
               </span>
             </div>
@@ -575,7 +628,7 @@ export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
                 <p className="font-mono text-3xl font-black text-teal-900 dark:text-cyan-300 tracking-wider">
                   {antiPhishingCode}
                 </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   {isAr
                     ? "يظهر هذا الكود لصاحب الحساب لضمان عدم وجود وسيط احتيالي"
                     : "The owner verifies this code in the official notification"}
@@ -583,9 +636,9 @@ export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
               </div>
             )}
 
-            <div className="bg-slate-100 dark:bg-slate-900/80 p-3 rounded-xl text-xs font-mono flex items-center justify-between text-slate-600 dark:text-slate-400">
-              <span>TXN:</span>
-              <span className="truncate max-w-[280px]">{transactionId}</span>
+            <div className="bg-slate-100 dark:bg-slate-900/80 p-3 rounded-xl text-xs font-mono flex items-center justify-between gap-2 text-slate-600 dark:text-slate-400">
+              <span>{isAr ? "رقم المرجع:" : "Reference ID:"}</span>
+              <span dir="ltr" className="truncate max-w-[280px] tabular-nums">{transactionId}</span>
             </div>
 
             {/* Quick Demo Approval Button so reviewer can see full approved state */}
@@ -593,39 +646,60 @@ export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
               <Button
                 type="button"
                 onClick={handleSimulateInstantApproval}
-                className="flex-1 rounded-xl bg-gradient-to-r from-teal-600 to-cyan-600 text-white font-bold text-xs h-11"
+                className="flex-1 min-h-[44px] rounded-xl anti-banding-teal text-white font-bold text-xs cursor-pointer"
               >
-                <Sparkles className="w-4 h-4 mr-1" />
+                <Sparkles className="w-4 h-4 me-1.5" />
                 <span>
                   {isAr
-                    ? "محاكاة الموافقة الفورية (Demo Approve)"
-                    : "Simulate Instant Approval"}
+                    ? "محاكاة موافقة صاحب الحساب فوراً"
+                    : "Simulate Owner Approval Now"}
                 </span>
               </Button>
               <Button
                 type="button"
                 variant="outline"
                 onClick={onClose}
-                className="rounded-xl text-xs h-11"
+                className="min-h-[44px] rounded-xl text-xs cursor-pointer"
               >
-                {isAr ? "إغلاق والمتابعة لاحقاً" : "Close"}
+                {isAr ? "إغلاق والمتابعة لاحقاً" : "Close & Continue Later"}
               </Button>
             </div>
           </div>
         )}
 
         {/* ====================================================================
-            STEP 4: APPROVED SUCCESS STAGE
+            STEP 4: APPROVED SUCCESS STAGE WITH CRYPTOGRAPHIC SEAL RECEIPT
         ==================================================================== */}
         {step === "approved" && (
-          <div className="text-center py-6 space-y-5">
+          <div className="text-center py-5 space-y-5">
             <div className="mx-auto w-20 h-20 rounded-full bg-emerald-100 dark:bg-emerald-950/80 border-2 border-emerald-500 flex items-center justify-center shadow-lg">
-              <CheckCircle className="w-10 h-10 text-emerald-600 dark:text-emerald-400" />
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+                className="w-10 h-10 text-emerald-600 dark:text-emerald-400"
+              >
+                <path
+                  d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="m8.5 12.2 2.4 2.4 4.6-4.8"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="seal-check-draw"
+                />
+              </svg>
             </div>
 
             <div className="space-y-1">
               <h3 className="text-2xl font-extrabold text-slate-900 dark:text-white">
-                {isAr ? "تمت الموافقة وتأكيد الدفع بنجاح! 🎉" : "Payment Approved Successfully! 🎉"}
+                {isAr ? "تم اعتماد الدفع بنجاح" : "Payment Approved and Completed"}
               </h3>
               <p className="text-xs text-slate-600 dark:text-slate-400">
                 {isAr
@@ -634,19 +708,89 @@ export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
               </p>
             </div>
 
-            <div className="p-4 rounded-2xl bg-teal-50/80 dark:bg-slate-900/80 border border-teal-500/20 text-center space-y-1">
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {isAr ? "المبلغ المدفوع بالدينار الجزائري:" : "Total Paid:"}
-              </p>
-              <p className="text-3xl font-black text-teal-800 dark:text-cyan-300 tabular-nums">
-                {formatDzd(product.price, locale)}
-              </p>
+            <div className="p-4 rounded-2xl bg-teal-50/80 dark:bg-slate-900/80 border border-teal-500/20 text-center space-y-3">
+              <div className="space-y-1">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {isAr ? "المبلغ المدفوع بالدينار الجزائري:" : "Total Paid:"}
+                </p>
+                <p className="text-3xl font-black text-teal-800 dark:text-cyan-300 tabular-nums">
+                  {formatDzd(product.price, locale)}
+                </p>
+              </div>
+
+              {/* Cryptographic Authorization Receipt */}
+              <div className="rounded-xl border border-[#cbe8e5] dark:border-[#133c48] bg-white/95 dark:bg-[#061820] p-3 text-xs space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#47656b] dark:text-[#94b8be] font-medium">
+                    {isAr ? "وسيلة الدفع الموثقة:" : "Verified Rail:"}
+                  </span>
+                  <span className="font-bold text-[#0b1e23] dark:text-[#ecfeff] tabular-nums">
+                    {(() => {
+                      const opt = PAYMENT_OPTIONS.find((o) => o.id === provider);
+                      return opt ? (isAr ? opt.titleAr : opt.titleEn) : provider.toUpperCase();
+                    })()}{" "}
+                    • <span dir="ltr" className="font-mono">{accountId}</span>
+                  </span>
+                </div>
+                {antiPhishingCode && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#47656b] dark:text-[#94b8be] font-medium">
+                      {isAr ? "ختم مكافحة التصيد:" : "Anti-Phishing Seal:"}
+                    </span>
+                    <span dir="ltr" className="font-mono font-bold text-teal-700 dark:text-[#22d3ee] tabular-nums">
+                      [{antiPhishingCode}]
+                    </span>
+                  </div>
+                )}
+                {transactionId && (
+                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#cbe8e5]/70 dark:border-[#133c48]">
+                    <span dir="ltr" className="font-mono text-xs text-[#47656b] dark:text-[#94b8be] truncate tabular-nums">
+                      REF: {transactionId}
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0 no-print">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (typeof navigator !== "undefined" && navigator.clipboard) {
+                            navigator.clipboard.writeText(transactionId);
+                            setCopiedReceipt(true);
+                            window.setTimeout(() => setCopiedReceipt(false), 2000);
+                          }
+                        }}
+                        className="inline-flex min-h-[44px] sm:min-h-[38px] shrink-0 items-center gap-1 rounded-lg border border-[#cbe8e5] dark:border-[#133c48] bg-[#f4fbfa] dark:bg-[#0b2630] px-2.5 py-1 text-xs font-bold text-[#0d9488] dark:text-[#22d3ee] hover:border-[#0d9488] transition-colors cursor-pointer"
+                      >
+                        {copiedReceipt ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                            <span>{isAr ? "تم النسخ" : "Copied"}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>{isAr ? "نسخ الإيصال" : "Copy Ref"}</span>
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (typeof window !== "undefined") window.print();
+                        }}
+                        aria-label={isAr ? "طباعة الإيصال" : "Print Receipt"}
+                        className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] shrink-0 items-center justify-center rounded-lg border border-[#cbe8e5] dark:border-[#133c48] bg-[#f4fbfa] dark:bg-[#0b2630] px-2 text-xs font-bold text-[#0b1e23] dark:text-[#ecfeff] hover:border-[#0d9488] transition-colors cursor-pointer"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
             <Button
               type="button"
               onClick={onClose}
-              className="w-full h-12 rounded-2xl anti-banding-teal font-extrabold text-white text-sm"
+              className="w-full min-h-[48px] rounded-2xl anti-banding-teal font-extrabold text-white text-sm cursor-pointer"
             >
               {isAr ? "متابعة التسوق في المتجر" : "Continue Shopping"}
             </Button>
@@ -662,38 +806,48 @@ export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
               <XCircle className="w-10 h-10 text-rose-600 dark:text-rose-400" />
             </div>
 
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <h3 className="text-xl font-extrabold text-slate-900 dark:text-white">
-                {isAr ? "فشلت عملية الدفع أو تم رفضها" : "Payment Failed or Rejected"}
+                {step === "rejected"
+                  ? isAr
+                    ? "تم رفض العملية من صاحب الحساب"
+                    : "Transaction Declined by Account Owner"
+                  : isAr
+                  ? "تعذر إتمام طلب الدفع"
+                  : "Unable to Complete Payment Request"}
               </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 max-w-md mx-auto">
-                {error ||
-                  (isAr
-                    ? "تم رفض العملية أو تعذر التحقق من الحساب المحدد."
-                    : "The transaction was rejected or could not be verified.")}
+              <p className="text-xs text-slate-600 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
+                {step === "rejected"
+                  ? isAr
+                    ? "لم يوافق مالك الحساب على هذه المعاملة، ولم يتم خصم أي مبلغ من رصيدك."
+                    : "The account owner declined this request. No funds were charged to your account."
+                  : error ||
+                    (isAr
+                      ? "تأكد من صحة رقم الحساب أو اختر أحد الحسابات التجريبية المعتمدة (مثل 6280••••4821)."
+                      : "Verify the account ID or select one of the registered demo accounts (such as 6280••••4821).")}
               </p>
             </div>
 
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
                 onClick={() => setStep("details")}
-                className="flex-1 rounded-xl anti-banding-teal font-bold text-white text-xs h-11"
+                className="flex-1 min-h-[44px] rounded-xl anti-banding-teal font-bold text-white text-xs cursor-pointer"
               >
-                {isAr ? "إعادة المحاولة" : "Try Again"}
+                {isAr ? "تعديل بيانات الدفع والمحاولة مجدداً" : "Edit Payment Details & Retry"}
               </Button>
               <Button
                 type="button"
                 variant="outline"
                 onClick={onClose}
-                className="rounded-xl text-xs h-11"
+                className="min-h-[44px] rounded-xl text-xs cursor-pointer"
               >
-                {isAr ? "إلغاء" : "Cancel"}
+                {isAr ? "إغلاق النافذة" : "Close Window"}
               </Button>
             </div>
           </div>
         )}
-      </div>
-    </div>
+      </m.div>
+    </m.div>
   );
 }

@@ -7,18 +7,16 @@ import { useAuth } from "@/lib/auth-context";
 import { useI18n } from "@/lib/i18n";
 
 /**
- * Strict Auth-Gated Route Guard (`PrivateRoute`).
- * Blocks rendering and redirects to `/register` unless the user holds a valid
- * in-memory JWT backed by BOTH Email and Algerian Phone (`+213`) verification.
+ * Auth-Gated Route Guard (`PrivateRoute`).
+ * Redirects unauthenticated visitors to `/register` unless the user holds a verified
+ * Supabase Email session (`email_verified === true`). Phone is never required.
  */
 export function PrivateRoute({ children }: { children: React.ReactNode }) {
   const { accessToken, user, isLoading } = useAuth();
   const { locale, dir } = useI18n();
   const router = useRouter();
 
-  const isAuthorized = Boolean(
-    accessToken && user?.email_verified && user?.phone_verified
-  );
+  const isAuthorized = Boolean(accessToken && user?.email_verified);
 
   useEffect(() => {
     if (!isLoading && !isAuthorized) {
@@ -42,15 +40,15 @@ export function PrivateRoute({ children }: { children: React.ReactNode }) {
               {locale === "ar"
                 ? isLoading
                   ? "جارٍ التحقق من الجلسة الآمنة..."
-                  : "يتطلب الوصول توثيق البريد والهاتف..."
+                  : "يتطلب الوصول تسجيل الدخول وتوثيق البريد الإلكتروني..."
                 : isLoading
                 ? "Verifying encrypted session..."
-                : "Redirecting to verification gate..."}
+                : "Redirecting to email verification gate..."}
             </p>
             <p className="text-xs font-medium text-teal-700 dark:text-teal-300/80">
               {locale === "ar"
-                ? "بوابة ShieldCode الجزائرية المحمية"
-                : "ShieldCode Strict Auth-Gated SaaS"}
+                ? "بوابة ShieldCode المحمية عبر Supabase Auth"
+                : "ShieldCode Verified Email Auth Gate"}
             </p>
           </div>
         </div>

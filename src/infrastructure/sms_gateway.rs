@@ -55,18 +55,56 @@ impl ReqwestSmsGateway {
         sender: &str,
         message: &str,
     ) -> VaultResult<()> {
-        let payload = SmsGatewayPayload {
-            to: recipient.as_str(),
-            from: sender,
-            message,
-            channel: "sms",
+        let is_twilio = self.endpoint_url.to_ascii_lowercase().contains("api.twilio.com");
+
+        let request_builder = if is_twilio {
+            let secret_raw = self.api_key.expose_secret();
+            let (basic_user, basic_pass) = if let Some((sid, tok)) = secret_raw.split_once(':') {
+                (sid.to_owned(), tok.to_owned())
+            } else {
+                // Extract Account SID (AC...) from Twilio URL path when api_key contains only Auth Token
+                let extracted_sid = self
+                    .endpoint_url
+                    .split('/')
+                    .find(|seg| seg.starts_with("AC") && seg.len() >= 34)
+                    .unwrap_or("")
+                    .to_owned();
+                (extracted_sid, secret_raw.to_owned())
+            };
+
+            let form_params = if sender.starts_with("MG") {
+                [
+                    ("To", recipient.as_str()),
+                    ("MessagingServiceSid", sender),
+                    ("Body", message),
+                ]
+            } else {
+                [
+                    ("To", recipient.as_str()),
+                    ("From", sender),
+                    ("Body", message),
+                ]
+            };
+
+            self.http_client
+                .post(&self.endpoint_url)
+                .basic_auth(basic_user, Some(basic_pass))
+                .form(&form_params)
+        } else {
+            let payload = SmsGatewayPayload {
+                to: recipient.as_str(),
+                from: sender,
+                message,
+                channel: "sms",
+            };
+
+            self.http_client
+                .post(&self.endpoint_url)
+                .bearer_auth(self.api_key.expose_secret())
+                .json(&payload)
         };
 
-        let response = self
-            .http_client
-            .post(&self.endpoint_url)
-            .bearer_auth(self.api_key.expose_secret())
-            .json(&payload)
+        let response = request_builder
             .send()
             .await
             .map_err(|_| {

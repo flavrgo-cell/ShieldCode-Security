@@ -7,7 +7,7 @@ use zeroize::Zeroizing;
 
 use crate::config::SmtpConfig;
 use crate::domain::ports::EmailDeliveryPort;
-use crate::domain::value_objects::{EmailAddress, TwoFactorOtp};
+use crate::domain::value_objects::{AntiPhishingCode, EmailAddress, TwoFactorOtp};
 use crate::error::{VaultError, VaultResult};
 
 /// Production SMTP Email adapter powered by `lettre` (`AsyncSmtpTransport<Tokio1Executor>`).
@@ -75,6 +75,46 @@ impl EmailDeliveryPort for LettreSmtpMailer {
             // Never log the underlying lettre::Error Display string as it can include recipient PII
             tracing::error!("SMTP transport failed to deliver verification OTP");
             VaultError::ExternalDeliveryFailure("SMTP gateway failed to deliver verification OTP")
+        })?;
+
+        Ok(())
+    }
+
+    async fn send_stamped_email(
+        &self,
+        recipient: &EmailAddress,
+        subject: &str,
+        anti_phishing_code: &AntiPhishingCode,
+        body_text: &str,
+    ) -> VaultResult<()> {
+        let to_mailbox: Mailbox = recipient.as_str().parse().map_err(|_| {
+            VaultError::Validation("Recipient email address rejected by RFC-5322 parser".to_owned())
+        })?;
+
+        let stamped_subject = format!("[{}] {}", anti_phishing_code.as_str(), subject.trim());
+        let email_body = Zeroizing::new(format!(
+            "ShieldCode DZ — Verified Official Notice\r\n\
+             Personal Anti-Phishing Stamp: [{}]\r\n\
+             ----------------------------------------\r\n\r\n\
+             {}\r\n\r\n\
+             Security Warning: Never click links or approve payments if your personal stamp above does not match.",
+            anti_phishing_code.as_str(),
+            body_text
+        ));
+
+        let message = Message::builder()
+            .from(self.from_mailbox.clone())
+            .to(to_mailbox)
+            .subject(stamped_subject)
+            .header(ContentType::TEXT_PLAIN)
+            .body((*email_body).clone())
+            .map_err(|_| {
+                VaultError::ExternalDeliveryFailure("Failed to construct stamped SMTP email")
+            })?;
+
+        self.mailer.send(message).await.map_err(|_| {
+            tracing::error!("SMTP transport failed to deliver stamped anti-phishing email");
+            VaultError::ExternalDeliveryFailure("SMTP gateway failed to deliver stamped email")
         })?;
 
         Ok(())

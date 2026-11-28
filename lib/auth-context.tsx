@@ -8,13 +8,14 @@ import React, {
   useMemo,
   useState,
 } from "react";
+import { signOutSupabase } from "@/lib/supabase/client";
 
 export interface AuthenticatedUser {
   user_id: string;
   email_masked: string;
-  phone_masked: string;
+  phone_masked: string | null;
   email_verified: boolean;
-  phone_verified: boolean;
+  phone_verified?: boolean;
 }
 
 interface AuthContextValue {
@@ -28,7 +29,6 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  // Stored strictly in React RAM — never persisted in localStorage
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -82,12 +82,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAccessToken(null);
     setUser(null);
     try {
-      await fetch("/api/v1/auth/session", {
-        method: "DELETE",
-        credentials: "same-origin",
-      });
+      await Promise.allSettled([
+        signOutSupabase(),
+        fetch("/api/v1/auth/session", {
+          method: "DELETE",
+          credentials: "same-origin",
+        }),
+      ]);
     } catch {
-      // In-memory token already purged
+      // Session state already cleared
     }
   }, []);
 

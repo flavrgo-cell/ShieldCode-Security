@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { createClient } from "@/lib/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -21,26 +22,117 @@ import {
   Activity,
 } from "lucide-react";
 import type { Transaction } from "@/lib/types";
-import { TransactionDetailModal } from "@/components/transaction-detail-modal";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@/components/ui/input-group";
+import { Spinner } from "@/components/ui/spinner";
+import { SaasGlassShell } from "@/components/saas-glass-shell";
+import { useI18n } from "@/lib/i18n";
+
+const ADMIN_COPY = {
+  ar: {
+    title: "لوحة تحكم SecurePay",
+    subtitle: "مراقبة المعاملات والتحقق المباشر",
+    refresh: "تحديث",
+    total: "الإجمالي",
+    pending: "قيد الانتظار",
+    approved: "مقبولة",
+    rejected: "مرفوضة",
+    expired: "منتهية",
+    volume: "حجم العمليات",
+    transactionsTitle: "سجل المعاملات",
+    transactionsDesc: "مراقبة ومراجعة جميع طلبات التحقق من الدفع",
+    searchPlaceholder: "ابحث في المعاملات...",
+    tabAll: "الكل",
+    emptyTitle: "لا توجد معاملات مطابقة",
+    emptyDesc: "جرّب تعديل مرشّح الحالة أو نص البحث.",
+    colTransaction: "المعاملة",
+    colAccount: "الحساب",
+    colAmount: "المبلغ",
+    colStatus: "الحالة",
+    colDate: "التاريخ",
+    colActions: "الإجراءات",
+  },
+  en: {
+    title: "SecurePay Admin",
+    subtitle: "Transaction Monitoring",
+    refresh: "Refresh",
+    total: "Total",
+    pending: "Pending",
+    approved: "Approved",
+    rejected: "Rejected",
+    expired: "Expired",
+    volume: "Volume",
+    transactionsTitle: "Transactions",
+    transactionsDesc: "Monitor and review all payment verification requests",
+    searchPlaceholder: "Search transactions...",
+    tabAll: "All",
+    emptyTitle: "No transactions found",
+    emptyDesc: "Try adjusting the status filter or search query.",
+    colTransaction: "Transaction",
+    colAccount: "Account",
+    colAmount: "Amount",
+    colStatus: "Status",
+    colDate: "Date",
+    colActions: "Actions",
+  },
+} as const;
+import { cn } from "@/lib/utils";
+
+const TransactionDetailModal = dynamic(
+  () =>
+    import("@/components/transaction-detail-modal").then(
+      (m) => m.TransactionDetailModal
+    ),
+  { ssr: false }
+);
+
+const ADMIN_DATE_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+const CURRENCY_FORMATTERS = new Map<string, Intl.NumberFormat>();
+
+function formatDate(date: string) {
+  return ADMIN_DATE_FORMATTER.format(new Date(date));
+}
+
+function formatCurrency(amount: number, currency = "USD") {
+  let fmt = CURRENCY_FORMATTERS.get(currency);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+    });
+    CURRENCY_FORMATTERS.set(currency, fmt);
+  }
+  return fmt.format(amount);
+}
 
 export default function AdminDashboard() {
+  const { locale } = useI18n();
+  const t = ADMIN_COPY[locale];
   const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [filteredTransactions, setFilteredTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeTab, setActiveTab] = useState("all");
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null);
-  const [stats, setStats] = useState({
-    total: 0,
-    pending: 0,
-    approved: 0,
-    rejected: 0,
-    totalAmount: 0,
-  });
 
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
 
-  const fetchTransactions = async () => {
+  const fetchTransactions = useCallback(async () => {
     setLoading(true);
     const { data, error } = await supabase
       .from("transactions")
@@ -49,21 +141,9 @@ export default function AdminDashboard() {
 
     if (!error && data) {
       setTransactions(data);
-      calculateStats(data);
     }
     setLoading(false);
-  };
-
-  const calculateStats = (data: Transaction[]) => {
-    const stats = {
-      total: data.length,
-      pending: data.filter((t) => t.status === "pending").length,
-      approved: data.filter((t) => t.status === "approved").length,
-      rejected: data.filter((t) => t.status === "rejected").length,
-      totalAmount: data.reduce((sum, t) => sum + Number(t.amount), 0),
-    };
-    setStats(stats);
-  };
+  }, [supabase]);
 
   useEffect(() => {
     fetchTransactions();
@@ -93,57 +173,71 @@ export default function AdminDashboard() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [fetchTransactions, supabase]);
 
-  useEffect(() => {
-    let filtered = transactions;
-
-    if (activeTab !== "all") {
-      filtered = filtered.filter((t) => t.status === activeTab);
+  const stats = useMemo(() => {
+    let pending = 0;
+    let approved = 0;
+    let rejected = 0;
+    let totalAmount = 0;
+    for (const t of transactions) {
+      if (t.status === "pending") pending++;
+      else if (t.status === "approved") approved++;
+      else if (t.status === "rejected") rejected++;
+      totalAmount += Number(t.amount);
     }
+    return {
+      total: transactions.length,
+      pending,
+      approved,
+      rejected,
+      totalAmount,
+    };
+  }, [transactions]);
 
-    if (searchQuery) {
-      const query = searchQuery.toLowerCase();
-      filtered = filtered.filter(
-        (t) =>
-          t.account_id.toLowerCase().includes(query) ||
-          t.merchant_name.toLowerCase().includes(query) ||
-          t.id.toLowerCase().includes(query)
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
+  const filteredTransactions = useMemo(() => {
+    const query = deferredSearchQuery.trim().toLowerCase();
+    return transactions.filter((t) => {
+      if (activeTab !== "all" && t.status !== activeTab) return false;
+      if (!query) return true;
+      return (
+        t.account_id.toLowerCase().includes(query) ||
+        t.merchant_name.toLowerCase().includes(query) ||
+        t.id.toLowerCase().includes(query)
       );
-    }
-
-    setFilteredTransactions(filtered);
-    calculateStats(transactions);
-  }, [transactions, activeTab, searchQuery]);
+    });
+  }, [transactions, activeTab, deferredSearchQuery]);
 
   const getStatusBadge = (status: string) => {
     switch (status) {
       case "pending":
         return (
-          <Badge variant="outline" className="bg-amber-500/10 text-amber-600 border-amber-500/30">
-            <Clock className="w-3 h-3 mr-1" />
-            Pending
+          <Badge variant="outline" className="bg-tertiary-amber/10 text-tertiary-amber border-tertiary-amber/30">
+            <Clock className="size-3 me-1" />
+            {t.pending}
           </Badge>
         );
       case "approved":
         return (
-          <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 border-emerald-500/30">
-            <CheckCircle className="w-3 h-3 mr-1" />
-            Approved
+          <Badge variant="outline" className="bg-success/10 text-success border-success/30">
+            <CheckCircle className="size-3 me-1" />
+            {t.approved}
           </Badge>
         );
       case "rejected":
         return (
-          <Badge variant="outline" className="bg-red-500/10 text-red-600 border-red-500/30">
-            <XCircle className="w-3 h-3 mr-1" />
-            Rejected
+          <Badge variant="outline" className="bg-destructive/10 text-destructive border-destructive/30">
+            <XCircle className="size-3 me-1" />
+            {t.rejected}
           </Badge>
         );
       case "expired":
         return (
           <Badge variant="outline" className="bg-muted text-muted-foreground">
-            <AlertTriangle className="w-3 h-3 mr-1" />
-            Expired
+            <AlertTriangle className="size-3 me-1" />
+            {t.expired}
           </Badge>
         );
       default:
@@ -151,109 +245,100 @@ export default function AdminDashboard() {
     }
   };
 
-  const formatDate = (date: string) => {
-    return new Date(date).toLocaleString("en-US", {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  };
-
-  const formatCurrency = (amount: number, currency = "USD") => {
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency,
-    }).format(amount);
-  };
-
   return (
-    <div className="min-h-screen bg-background">
-      {/* Header */}
-      <header className="border-b bg-card/50 backdrop-blur-sm sticky top-0 z-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-primary/10">
-                <Shield className="w-6 h-6 text-primary" />
+    <SaasGlassShell>
+      <div className="min-h-full">
+        {/* Sub-Header */}
+        <div className="border-b border-border/60 dark:border-white/10 bg-card/40 backdrop-blur-sm">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-primary/10">
+                  <Shield className="size-6 text-primary" />
+                </div>
+                <div>
+                  <h1 className="text-xl font-semibold text-foreground">{t.title}</h1>
+                  <p className="text-sm text-muted-foreground">{t.subtitle}</p>
+                </div>
               </div>
-              <div>
-                <h1 className="text-xl font-semibold text-foreground">SecurePay Admin</h1>
-                <p className="text-sm text-muted-foreground">Transaction Monitoring</p>
-              </div>
+              <Button variant="outline" onClick={fetchTransactions} disabled={loading}>
+                {loading ? (
+                  <Spinner data-icon="inline-start" />
+                ) : (
+                  <RefreshCw data-icon="inline-start" />
+                )}
+                {t.refresh}
+              </Button>
             </div>
-            <Button variant="outline" onClick={fetchTransactions} disabled={loading}>
-              <RefreshCw className={`w-4 h-4 mr-2 ${loading ? "animate-spin" : ""}`} />
-              Refresh
-            </Button>
           </div>
         </div>
-      </header>
 
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Stats Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
-          <Card>
+          <Card className="glass-panel">
             <CardContent className="p-4">
               <div className="flex items-center gap-3">
                 <div className="p-2 rounded-lg bg-primary/10">
-                  <Activity className="w-5 h-5 text-primary" />
+                  <Activity className="size-5 text-primary" />
                 </div>
                 <div>
-                  <p className="text-sm text-muted-foreground">Total</p>
-                  <p className="text-2xl font-semibold">{stats.total}</p>
+                  <p className="text-sm text-muted-foreground">{t.total}</p>
+                  <p className="text-2xl font-semibold tabular-nums">{stats.total}</p>
                 </div>
               </div>
             </CardContent>
           </Card>
-          <Card>
+          <Card className="glass-panel">
             <CardContent className="p-4">
               <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-amber-500/10">
-                  <Clock className="w-5 h-5 text-amber-600" />
+                <div className="p-2 rounded-lg bg-tertiary-amber/10">
+                  <Clock className="size-5 text-tertiary-amber" />
                 </div>
                 <div>
-                  <p className="text-sm text-muted-foreground">Pending</p>
-                  <p className="text-2xl font-semibold">{stats.pending}</p>
+                  <p className="text-sm text-muted-foreground">{t.pending}</p>
+                  <p className="text-2xl font-semibold tabular-nums">{stats.pending}</p>
                 </div>
               </div>
             </CardContent>
           </Card>
-          <Card>
+          <Card className="glass-panel">
             <CardContent className="p-4">
               <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-emerald-500/10">
-                  <CheckCircle className="w-5 h-5 text-emerald-600" />
+                <div className="p-2 rounded-lg bg-success/10">
+                  <CheckCircle className="size-5 text-success" />
                 </div>
                 <div>
-                  <p className="text-sm text-muted-foreground">Approved</p>
-                  <p className="text-2xl font-semibold">{stats.approved}</p>
+                  <p className="text-sm text-muted-foreground">{t.approved}</p>
+                  <p className="text-2xl font-semibold tabular-nums">{stats.approved}</p>
                 </div>
               </div>
             </CardContent>
           </Card>
-          <Card>
+          <Card className="glass-panel">
             <CardContent className="p-4">
               <div className="flex items-center gap-3">
-                <div className="p-2 rounded-lg bg-red-500/10">
-                  <XCircle className="w-5 h-5 text-red-600" />
+                <div className="p-2 rounded-lg bg-destructive/10">
+                  <XCircle className="size-5 text-destructive" />
                 </div>
                 <div>
-                  <p className="text-sm text-muted-foreground">Rejected</p>
-                  <p className="text-2xl font-semibold">{stats.rejected}</p>
+                  <p className="text-sm text-muted-foreground">{t.rejected}</p>
+                  <p className="text-2xl font-semibold tabular-nums">{stats.rejected}</p>
                 </div>
               </div>
             </CardContent>
           </Card>
-          <Card>
+          <Card className="glass-panel">
             <CardContent className="p-4">
               <div className="flex items-center gap-3">
                 <div className="p-2 rounded-lg bg-primary/10">
-                  <DollarSign className="w-5 h-5 text-primary" />
+                  <DollarSign className="size-5 text-primary" />
                 </div>
                 <div>
-                  <p className="text-sm text-muted-foreground">Volume</p>
-                  <p className="text-2xl font-semibold">{formatCurrency(stats.totalAmount)}</p>
+                  <p className="text-sm text-muted-foreground">{t.volume}</p>
+                  <p className="text-2xl font-semibold tabular-nums" dir="ltr">
+                    {formatCurrency(stats.totalAmount)}
+                  </p>
                 </div>
               </div>
             </CardContent>
@@ -261,65 +346,71 @@ export default function AdminDashboard() {
         </div>
 
         {/* Transactions Table */}
-        <Card>
+        <Card className="glass-panel">
           <CardHeader>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <CardTitle>Transactions</CardTitle>
-                <CardDescription>Monitor and review all payment verification requests</CardDescription>
+                <CardTitle>{t.transactionsTitle}</CardTitle>
+                <CardDescription>{t.transactionsDesc}</CardDescription>
               </div>
-              <div className="relative w-full sm:w-64">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                <Input
-                  placeholder="Search transactions..."
+              <InputGroup className="w-full sm:w-64">
+                <InputGroupAddon>
+                  <Search />
+                </InputGroupAddon>
+                <InputGroupInput
+                  placeholder={t.searchPlaceholder}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-9"
                 />
-              </div>
+              </InputGroup>
             </div>
           </CardHeader>
           <CardContent>
             <Tabs value={activeTab} onValueChange={setActiveTab}>
               <TabsList className="mb-4">
-                <TabsTrigger value="all">All ({stats.total})</TabsTrigger>
-                <TabsTrigger value="pending">Pending ({stats.pending})</TabsTrigger>
-                <TabsTrigger value="approved">Approved ({stats.approved})</TabsTrigger>
-                <TabsTrigger value="rejected">Rejected ({stats.rejected})</TabsTrigger>
+                <TabsTrigger value="all">{t.tabAll} ({stats.total})</TabsTrigger>
+                <TabsTrigger value="pending">{t.pending} ({stats.pending})</TabsTrigger>
+                <TabsTrigger value="approved">{t.approved} ({stats.approved})</TabsTrigger>
+                <TabsTrigger value="rejected">{t.rejected} ({stats.rejected})</TabsTrigger>
               </TabsList>
 
               <TabsContent value={activeTab} className="mt-0">
                 {loading ? (
                   <div className="flex items-center justify-center py-12">
-                    <RefreshCw className="w-6 h-6 animate-spin text-muted-foreground" />
+                    <Spinner className="size-6 text-muted-foreground" />
                   </div>
                 ) : filteredTransactions.length === 0 ? (
-                  <div className="text-center py-12">
-                    <Users className="w-12 h-12 mx-auto text-muted-foreground/50 mb-4" />
-                    <p className="text-muted-foreground">No transactions found</p>
-                  </div>
+                  <Empty>
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon">
+                        <Users />
+                      </EmptyMedia>
+                      <EmptyTitle>{t.emptyTitle}</EmptyTitle>
+                      <EmptyDescription>{t.emptyDesc}</EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
                 ) : (
                   <div className="overflow-x-auto">
                     <table className="w-full">
                       <thead>
                         <tr className="border-b">
-                          <th className="text-left py-3 px-4 text-sm font-medium text-muted-foreground">
-                            Transaction
+                          <th className="text-start py-3 px-4 text-sm font-medium text-muted-foreground">
+                            {t.colTransaction}
                           </th>
-                          <th className="text-left py-3 px-4 text-sm font-medium text-muted-foreground">
-                            Account
+                          <th className="text-start py-3 px-4 text-sm font-medium text-muted-foreground">
+                            {t.colAccount}
                           </th>
-                          <th className="text-left py-3 px-4 text-sm font-medium text-muted-foreground">
-                            Amount
+                          <th className="text-start py-3 px-4 text-sm font-medium text-muted-foreground">
+                            {t.colAmount}
                           </th>
-                          <th className="text-left py-3 px-4 text-sm font-medium text-muted-foreground">
-                            Status
+                          <th className="text-start py-3 px-4 text-sm font-medium text-muted-foreground">
+                            {t.colStatus}
                           </th>
-                          <th className="text-left py-3 px-4 text-sm font-medium text-muted-foreground">
-                            Date
+                          <th className="text-start py-3 px-4 text-sm font-medium text-muted-foreground">
+                            {t.colDate}
                           </th>
-                          <th className="text-right py-3 px-4 text-sm font-medium text-muted-foreground">
-                            Actions
+                          <th className="text-end py-3 px-4 text-sm font-medium text-muted-foreground">
+                            {t.colActions}
                           </th>
                         </tr>
                       </thead>
@@ -351,13 +442,13 @@ export default function AdminDashboard() {
                                 {formatDate(transaction.created_at)}
                               </p>
                             </td>
-                            <td className="py-3 px-4 text-right">
+                            <td className="py-3 px-4 text-end">
                               <Button
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => setSelectedTransaction(transaction)}
                               >
-                                <Eye className="w-4 h-4 mr-1" />
+                                <Eye data-icon="inline-start" />
                                 View
                               </Button>
                             </td>
@@ -380,6 +471,7 @@ export default function AdminDashboard() {
           onClose={() => setSelectedTransaction(null)}
         />
       )}
-    </div>
+      </div>
+    </SaasGlassShell>
   );
 }

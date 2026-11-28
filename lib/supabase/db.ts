@@ -267,30 +267,35 @@ export async function findAccountForCheckout(
 
   if (supabase) {
     try {
-      const { data: exact } = await supabase
+      const exactPromise = supabase
         .from("payment_accounts")
         .select("*")
         .eq("account_id", cleanId)
         .maybeSingle();
 
-      if (exact) {
-        return {
-          source: "supabase",
-          account: normalizePaymentAccountRow(exact as Record<string, unknown>),
-        };
-      }
-
       if (digitsOnly.length >= 10) {
-        const { data: byRib } = await supabase
+        const byRibPromise = supabase
           .from("payment_accounts")
           .select("*")
           .eq("rib_or_rip", digitsOnly)
           .maybeSingle();
-
-        if (byRib) {
+        const [{ data: exact }, { data: byRib }] = await Promise.all([
+          exactPromise,
+          byRibPromise,
+        ]);
+        const matched = exact ?? byRib;
+        if (matched) {
           return {
             source: "supabase",
-            account: normalizePaymentAccountRow(byRib as Record<string, unknown>),
+            account: normalizePaymentAccountRow(matched as Record<string, unknown>),
+          };
+        }
+      } else {
+        const { data: exact } = await exactPromise;
+        if (exact) {
+          return {
+            source: "supabase",
+            account: normalizePaymentAccountRow(exact as Record<string, unknown>),
           };
         }
       }
@@ -543,25 +548,25 @@ export async function getDbHealthStatus() {
   const supabase = getServerSupabase()!;
   try {
     const [inst, accs, cards, keys, txns] = await Promise.all([
-      supabase.from("algerian_institutions").select("*", { count: "exact", head: true }),
-      supabase.from("payment_accounts").select("*", { count: "exact", head: true }),
-      supabase.from("protected_edahabia_cards").select("*", { count: "exact", head: true }),
-      supabase.from("partner_api_keys").select("*", { count: "exact", head: true }),
-      supabase.from("transactions").select("*", { count: "exact", head: true }),
+      supabase.from("algerian_institutions").select("id", { count: "exact" }).limit(1),
+      supabase.from("payment_accounts").select("id", { count: "exact" }).limit(1),
+      supabase.from("protected_edahabia_cards").select("id", { count: "exact" }).limit(1),
+      supabase.from("partner_api_keys").select("id", { count: "exact" }).limit(1),
+      supabase.from("transactions").select("id", { count: "exact" }).limit(1),
     ]);
 
-    const anyError = inst.error || accs.error || cards.error;
+    const anyError = inst.error || accs.error || cards.error || keys.error || txns.error;
     if (anyError) {
       return {
         configured: true,
         connected: false,
         mode: "sandbox" as DataSourceMode,
         error: anyError.message,
-        migration_file: "scripts/002_algerian_institutions_and_accounts.sql",
+        migration_file: "scripts/000_full_supabase_setup.sql",
         message_ar:
-          "تم اكتشاف مفاتيح Supabase لكن الجداول غير منشأة بعد — يرجى تنفيذ scripts/002_algerian_institutions_and_accounts.sql في Supabase SQL Editor.",
+          "تم اكتشاف مفاتيح Supabase لكن الجداول غير منشأة بعد — يرجى تنفيذ scripts/000_full_supabase_setup.sql في Supabase SQL Editor.",
         message_en:
-          "Supabase keys detected, but tables are not migrated yet — run scripts/002_algerian_institutions_and_accounts.sql in Supabase SQL Editor.",
+          "Supabase keys detected, but tables are not migrated yet — run scripts/000_full_supabase_setup.sql in Supabase SQL Editor.",
       };
     }
 

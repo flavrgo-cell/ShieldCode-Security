@@ -6,6 +6,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button'
 import { CheckCircle, XCircle, AlertTriangle, Clock, Shield } from 'lucide-react'
 import { VectorUserAvatar } from '@/components/vector-graphics'
+import { Spinner } from '@/components/ui/spinner'
+import { LanguageSwitcher } from '@/components/language-switcher'
+import { ThemeToggle } from '@/components/theme-toggle'
+import { useI18n } from '@/lib/i18n'
+import { cn } from '@/lib/utils'
 
 interface TransactionDetails {
   id: string
@@ -22,11 +27,96 @@ interface TransactionDetails {
 
 type VerifyStatus = 'loading' | 'confirm' | 'approved' | 'rejected' | 'expired' | 'error' | 'already_processed'
 
+const COPY = {
+  ar: {
+    brand: 'بوابة SecurePay الآمنة',
+    invalidLink: 'رابط التحقق غير صالح',
+    loadFailed: 'تعذر تحميل تفاصيل المعاملة',
+    verifyFailed: 'فشلت عملية التحقق',
+    loadingText: 'جارٍ تحميل تفاصيل المعاملة...',
+    errorTitle: 'خطأ في التحقق',
+    returnHome: 'العودة إلى الرئيسية',
+    expiredTitle: 'انتهت صلاحية الرابط',
+    expiredDesc: 'انتهت صلاحية رابط التحقق هذا. لأسباب أمنية، تبقى روابط التحقق صالحة لمدة 15 دقيقة فقط.',
+    alreadyApprovedTitle: 'تمت الموافقة مسبقاً',
+    alreadyRejectedTitle: 'تم الرفض مسبقاً',
+    alreadyApprovedDesc: 'تمت الموافقة على هذه المعاملة مسبقاً.',
+    alreadyRejectedDesc: 'تم رفض هذه المعاملة مسبقاً.',
+    approvedTitle: 'تمت الموافقة على الدفع',
+    approvedDesc: 'لقد وافقت على هذه العملية بنجاح. سيتم الآن تنفيذ المعاملة.',
+    rejectedTitle: 'تم رفض الدفع',
+    rejectedDesc: 'لقد رفضت طلب الدفع هذا. تم إلغاء المعاملة وإشعار مقدم الطلب.',
+    verifyTitle: 'تأكيد عملية الدفع',
+    verifyDesc: 'راجع التفاصيل أدناه ثم قم بالموافقة على الدفع أو رفضه',
+    merchant: 'التاجر / المتجر',
+    account: 'الحساب',
+    antiPhishingLabel: 'رمز الحماية الشخصي الخاص بك (Anti-Phishing)',
+    antiPhishingHint: 'تأكد من مطابقة هذا الرمز للرمز المسجل لديك',
+    requesterPhoto: 'صورة مقدم الطلب:',
+    requesterAlt: 'صورة مقدم الطلب',
+    processing: 'جارٍ التنفيذ...',
+    reject: 'رفض العملية',
+    approve: 'موافقة وتأكيد',
+    footerWarning: 'إذا لم تقم بطلب هذه العملية أو لم تتعرف على الشخص في الصورة، اضغط على «رفض العملية».',
+  },
+  en: {
+    brand: 'SecurePay Gateway',
+    invalidLink: 'Invalid verification link',
+    loadFailed: 'Failed to load transaction',
+    verifyFailed: 'Verification failed',
+    loadingText: 'Loading transaction details...',
+    errorTitle: 'Verification Error',
+    returnHome: 'Return to Home',
+    expiredTitle: 'Link Expired',
+    expiredDesc: 'This verification link has expired. For security, verification links are only valid for 15 minutes.',
+    alreadyApprovedTitle: 'Already Approved',
+    alreadyRejectedTitle: 'Already Rejected',
+    alreadyApprovedDesc: 'This transaction has already been approved.',
+    alreadyRejectedDesc: 'This transaction has already been rejected.',
+    approvedTitle: 'Payment Approved',
+    approvedDesc: 'You have successfully approved this payment. The transaction will now be processed.',
+    rejectedTitle: 'Payment Rejected',
+    rejectedDesc: 'You have rejected this payment request. The transaction has been cancelled and the requester has been notified.',
+    verifyTitle: 'Verify Payment',
+    verifyDesc: 'Review the details below and confirm or reject this payment',
+    merchant: 'Merchant',
+    account: 'Account',
+    antiPhishingLabel: 'Your Anti-Phishing Code',
+    antiPhishingHint: 'Verify this matches your registered code',
+    requesterPhoto: 'Photo of requester:',
+    requesterAlt: 'Requester photo',
+    processing: 'Processing...',
+    reject: 'Reject',
+    approve: 'Approve',
+    footerWarning: "If you did not initiate this payment or don't recognize the person in the photo, click Reject.",
+  },
+} as const
+
+function VerifyTopBar({ brand }: { brand: string }) {
+  return (
+    <header className="w-full border-b bg-card/80 backdrop-blur-sm">
+      <div className="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <div className="p-2 rounded-lg bg-primary/10">
+            <Shield className="size-5 text-primary" />
+          </div>
+          <span className="font-semibold text-sm text-foreground">{brand}</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <LanguageSwitcher />
+          <ThemeToggle />
+        </div>
+      </div>
+    </header>
+  )
+}
+
 export function VerifyContent() {
   const searchParams = useSearchParams()
   const router = useRouter()
   const token = searchParams.get('token')
-  const action = searchParams.get('action') as 'approve' | 'reject' | null
+  const { locale, dir } = useI18n()
+  const t = COPY[locale]
 
   const [status, setStatus] = useState<VerifyStatus>('loading')
   const [transaction, setTransaction] = useState<TransactionDetails | null>(null)
@@ -35,44 +125,49 @@ export function VerifyContent() {
 
   useEffect(() => {
     if (!token) {
-      setError('Invalid verification link')
+      setError(t.invalidLink)
       setStatus('error')
       return
     }
 
-    fetchTransaction()
-  }, [token])
+    const controller = new AbortController()
 
-  const fetchTransaction = async () => {
-    try {
-      const response = await fetch(`/api/verify?token=${token}`)
-      const data = await response.json()
+    const fetchTransaction = async () => {
+      try {
+        const response = await fetch(`/api/verify?token=${encodeURIComponent(token)}`, {
+          signal: controller.signal,
+        })
+        const data = await response.json()
+        if (controller.signal.aborted) return
 
-      if (!response.ok) {
-        if (data.status === 'expired') {
-          setStatus('expired')
-        } else if (data.status === 'approved' || data.status === 'rejected') {
-          setStatus('already_processed')
-          setTransaction(data.transaction)
-        } else {
-          setError(data.error || 'Failed to load transaction')
-          setStatus('error')
+        if (!response.ok) {
+          if (data.status === 'expired') {
+            setStatus('expired')
+          } else if (data.status === 'approved' || data.status === 'rejected') {
+            setStatus('already_processed')
+            setTransaction(data.transaction)
+          } else {
+            setError(data.error || t.loadFailed)
+            setStatus('error')
+          }
+          return
         }
-        return
-      }
 
-      setTransaction(data.transaction)
-      
-      if (action === 'approve' || action === 'reject') {
+        setTransaction(data.transaction)
         setStatus('confirm')
-      } else {
-        setStatus('confirm')
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError' || controller.signal.aborted) {
+          return
+        }
+        setError(t.loadFailed)
+        setStatus('error')
       }
-    } catch {
-      setError('Failed to load transaction')
-      setStatus('error')
     }
-  }
+
+    fetchTransaction()
+
+    return () => controller.abort()
+  }, [token, t.invalidLink, t.loadFailed])
 
   const handleVerify = async (verifyAction: 'approve' | 'reject') => {
     if (!token) return
@@ -88,235 +183,212 @@ export function VerifyContent() {
       const data = await response.json()
 
       if (!response.ok) {
-        throw new Error(data.error || 'Verification failed')
+        throw new Error(data.error || t.verifyFailed)
       }
 
       setStatus(verifyAction === 'approve' ? 'approved' : 'rejected')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Verification failed')
+      setError(err instanceof Error ? err.message : t.verifyFailed)
       setStatus('error')
     } finally {
       setIsProcessing(false)
     }
   }
 
-  if (status === 'loading') {
-    return (
-      <main className="min-h-screen flex items-center justify-center bg-gradient-to-b from-background to-muted/30 p-4">
-        <Card className="w-full max-w-md">
-          <CardContent className="flex flex-col items-center py-12">
-            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mb-4" />
-            <p className="text-muted-foreground">Loading transaction details...</p>
-          </CardContent>
-        </Card>
-      </main>
-    )
-  }
-
-  if (status === 'error') {
-    return (
-      <main className="min-h-screen flex items-center justify-center bg-gradient-to-b from-background to-muted/30 p-4">
-        <Card className="w-full max-w-md">
-          <CardHeader className="text-center">
-            <div className="mx-auto w-16 h-16 bg-destructive/10 rounded-full flex items-center justify-center mb-4">
-              <AlertTriangle className="w-8 h-8 text-destructive" />
-            </div>
-            <CardTitle>Verification Error</CardTitle>
-            <CardDescription>{error}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button onClick={() => router.push('/')} className="w-full">
-              Return to Home
-            </Button>
-          </CardContent>
-        </Card>
-      </main>
-    )
-  }
-
-  if (status === 'expired') {
-    return (
-      <main className="min-h-screen flex items-center justify-center bg-gradient-to-b from-background to-muted/30 p-4">
-        <Card className="w-full max-w-md">
-          <CardHeader className="text-center">
-            <div className="mx-auto w-16 h-16 bg-amber-100 rounded-full flex items-center justify-center mb-4">
-              <Clock className="w-8 h-8 text-amber-600" />
-            </div>
-            <CardTitle>Link Expired</CardTitle>
-            <CardDescription>
-              This verification link has expired. For security, verification links are only valid for 15 minutes.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button onClick={() => router.push('/')} className="w-full">
-              Return to Home
-            </Button>
-          </CardContent>
-        </Card>
-      </main>
-    )
-  }
-
-  if (status === 'already_processed') {
-    const wasApproved = transaction?.status === 'approved'
-    return (
-      <main className="min-h-screen flex items-center justify-center bg-gradient-to-b from-background to-muted/30 p-4">
-        <Card className="w-full max-w-md">
-          <CardHeader className="text-center">
-            <div className={`mx-auto w-16 h-16 rounded-full flex items-center justify-center mb-4 ${wasApproved ? 'bg-green-100' : 'bg-red-100'}`}>
-              {wasApproved ? (
-                <CheckCircle className="w-8 h-8 text-green-600" />
-              ) : (
-                <XCircle className="w-8 h-8 text-red-600" />
-              )}
-            </div>
-            <CardTitle>Already {wasApproved ? 'Approved' : 'Rejected'}</CardTitle>
-            <CardDescription>
-              This transaction has already been {wasApproved ? 'approved' : 'rejected'}.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button onClick={() => router.push('/')} className="w-full">
-              Return to Home
-            </Button>
-          </CardContent>
-        </Card>
-      </main>
-    )
-  }
-
-  if (status === 'approved') {
-    return (
-      <main className="min-h-screen flex items-center justify-center bg-gradient-to-b from-background to-muted/30 p-4">
-        <Card className="w-full max-w-md">
-          <CardHeader className="text-center">
-            <div className="mx-auto w-16 h-16 bg-green-100 rounded-full flex items-center justify-center mb-4">
-              <CheckCircle className="w-8 h-8 text-green-600" />
-            </div>
-            <CardTitle className="text-green-700">Payment Approved</CardTitle>
-            <CardDescription>
-              You have successfully approved this payment. The transaction will now be processed.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {transaction && (
-              <div className="bg-muted p-4 rounded-lg text-center">
-                <p className="text-2xl font-bold">${transaction.amount.toFixed(2)} {transaction.currency}</p>
-                <p className="text-sm text-muted-foreground">{transaction.merchant_name}</p>
-              </div>
-            )}
-            <Button onClick={() => router.push('/')} className="w-full">
-              Return to Home
-            </Button>
-          </CardContent>
-        </Card>
-      </main>
-    )
-  }
-
-  if (status === 'rejected') {
-    return (
-      <main className="min-h-screen flex items-center justify-center bg-gradient-to-b from-background to-muted/30 p-4">
-        <Card className="w-full max-w-md">
-          <CardHeader className="text-center">
-            <div className="mx-auto w-16 h-16 bg-red-100 rounded-full flex items-center justify-center mb-4">
-              <XCircle className="w-8 h-8 text-red-600" />
-            </div>
-            <CardTitle className="text-red-700">Payment Rejected</CardTitle>
-            <CardDescription>
-              You have rejected this payment request. The transaction has been cancelled and the requester has been notified.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button onClick={() => router.push('/')} className="w-full">
-              Return to Home
-            </Button>
-          </CardContent>
-        </Card>
-      </main>
-    )
-  }
-
-  // Confirm status - show transaction details
   return (
-    <main className="min-h-screen flex items-center justify-center bg-gradient-to-b from-background to-muted/30 p-4">
-      <Card className="w-full max-w-md">
-        <CardHeader className="text-center">
-          <div className="mx-auto w-16 h-16 bg-primary/10 rounded-full flex items-center justify-center mb-4">
-            <Shield className="w-8 h-8 text-primary" />
-          </div>
-          <CardTitle>Verify Payment</CardTitle>
-          <CardDescription>
-            Review the details below and confirm or reject this payment
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {transaction && (
-            <>
-              <div className="bg-muted p-4 rounded-lg text-center">
-                <p className="text-3xl font-bold">${transaction.amount.toFixed(2)}</p>
-                <p className="text-sm text-muted-foreground">{transaction.currency}</p>
-              </div>
+    <div dir={dir} className="min-h-screen flex flex-col bg-gradient-to-b from-background to-muted/30">
+      <VerifyTopBar brand={t.brand} />
 
-              <div className="space-y-3">
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Merchant</span>
-                  <span className="font-medium">{transaction.merchant_name}</span>
+      <main className="flex-1 flex items-center justify-center p-4">
+        {status === 'loading' && (
+          <Card className="w-full max-w-md">
+            <CardContent className="flex flex-col items-center gap-4 py-12">
+              <Spinner className="size-8 text-primary" />
+              <p className="text-muted-foreground">{t.loadingText}</p>
+            </CardContent>
+          </Card>
+        )}
+
+        {status === 'error' && (
+          <Card className="w-full max-w-md">
+            <CardHeader className="text-center">
+              <div className="mx-auto size-16 bg-destructive/10 rounded-full flex items-center justify-center mb-4">
+                <AlertTriangle className="size-8 text-destructive" />
+              </div>
+              <CardTitle>{t.errorTitle}</CardTitle>
+              <CardDescription>{error}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button onClick={() => router.push('/')} className="w-full">
+                {t.returnHome}
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
+        {status === 'expired' && (
+          <Card className="w-full max-w-md">
+            <CardHeader className="text-center">
+              <div className="mx-auto size-16 bg-tertiary-amber/15 rounded-full flex items-center justify-center mb-4">
+                <Clock className="size-8 text-tertiary-amber" />
+              </div>
+              <CardTitle>{t.expiredTitle}</CardTitle>
+              <CardDescription>{t.expiredDesc}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button onClick={() => router.push('/')} className="w-full">
+                {t.returnHome}
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
+        {status === 'already_processed' && (
+          <Card className="w-full max-w-md">
+            <CardHeader className="text-center">
+              <div
+                className={cn(
+                  'mx-auto size-16 rounded-full flex items-center justify-center mb-4',
+                  transaction?.status === 'approved' ? 'bg-success/15' : 'bg-destructive/15'
+                )}
+              >
+                {transaction?.status === 'approved' ? (
+                  <CheckCircle className="size-8 text-success" />
+                ) : (
+                  <XCircle className="size-8 text-destructive" />
+                )}
+              </div>
+              <CardTitle>
+                {transaction?.status === 'approved' ? t.alreadyApprovedTitle : t.alreadyRejectedTitle}
+              </CardTitle>
+              <CardDescription>
+                {transaction?.status === 'approved' ? t.alreadyApprovedDesc : t.alreadyRejectedDesc}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button onClick={() => router.push('/')} className="w-full">
+                {t.returnHome}
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
+        {status === 'approved' && (
+          <Card className="w-full max-w-md">
+            <CardHeader className="text-center">
+              <div className="mx-auto size-16 bg-success/15 rounded-full flex items-center justify-center mb-4">
+                <CheckCircle className="size-8 text-success" />
+              </div>
+              <CardTitle className="text-success">{t.approvedTitle}</CardTitle>
+              <CardDescription>{t.approvedDesc}</CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+              {transaction && (
+                <div className="bg-muted p-4 rounded-lg text-center">
+                  <p className="text-2xl font-bold tabular-nums">
+                    {transaction.amount.toFixed(2)} {transaction.currency}
+                  </p>
+                  <p className="text-sm text-muted-foreground">{transaction.merchant_name}</p>
                 </div>
-                <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Account</span>
-                  <span className="font-mono">{transaction.account_id}</span>
-                </div>
-              </div>
+              )}
+              <Button onClick={() => router.push('/')} className="w-full">
+                {t.returnHome}
+              </Button>
+            </CardContent>
+          </Card>
+        )}
 
-              <div className="bg-green-50 border-2 border-green-200 p-4 rounded-lg text-center">
-                <p className="text-xs text-muted-foreground mb-1">Your Anti-Phishing Code</p>
-                <p className="font-mono text-xl font-bold text-green-700">{transaction.anti_phishing_code}</p>
-                <p className="text-xs text-muted-foreground mt-2">
-                  Verify this matches your registered code
-                </p>
+        {status === 'rejected' && (
+          <Card className="w-full max-w-md">
+            <CardHeader className="text-center">
+              <div className="mx-auto size-16 bg-destructive/15 rounded-full flex items-center justify-center mb-4">
+                <XCircle className="size-8 text-destructive" />
               </div>
+              <CardTitle className="text-destructive">{t.rejectedTitle}</CardTitle>
+              <CardDescription>{t.rejectedDesc}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button onClick={() => router.push('/')} className="w-full">
+                {t.returnHome}
+              </Button>
+            </CardContent>
+          </Card>
+        )}
 
-              <div className="space-y-2">
-                <p className="text-sm text-muted-foreground text-center">Photo of requester:</p>
-                <div className="flex justify-center">
-                  {transaction.selfie_url ? (
-                    <img
-                      src={transaction.selfie_url}
-                      alt="Requester photo"
-                      className="w-32 h-32 object-cover rounded-xl border-2 border-teal-500/30 shadow-retina-card"
-                    />
-                  ) : (
-                    <VectorUserAvatar className="w-32 h-32 rounded-xl ring-1 ring-teal-500/20 dark:ring-white/10 shadow-retina-card" />
-                  )}
-                </div>
+        {status === 'confirm' && (
+          <Card className="w-full max-w-md">
+            <CardHeader className="text-center">
+              <div className="mx-auto size-16 bg-primary/10 rounded-full flex items-center justify-center mb-4">
+                <Shield className="size-8 text-primary" />
               </div>
+              <CardTitle>{t.verifyTitle}</CardTitle>
+              <CardDescription>{t.verifyDesc}</CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+              {transaction && (
+                <>
+                  <div className="bg-muted p-4 rounded-lg text-center">
+                    <p className="text-3xl font-bold tabular-nums">{transaction.amount.toFixed(2)}</p>
+                    <p className="text-sm text-muted-foreground">{transaction.currency}</p>
+                  </div>
 
-              <div className="flex gap-3 pt-4">
-                <Button
-                  variant="outline"
-                  className="flex-1 border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 bg-transparent"
-                  onClick={() => handleVerify('reject')}
-                  disabled={isProcessing}
-                >
-                  {isProcessing ? 'Processing...' : 'Reject'}
-                </Button>
-                <Button
-                  className="flex-1 bg-green-600 hover:bg-green-700"
-                  onClick={() => handleVerify('approve')}
-                  disabled={isProcessing}
-                >
-                  {isProcessing ? 'Processing...' : 'Approve'}
-                </Button>
-              </div>
+                  <div className="flex flex-col gap-3">
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">{t.merchant}</span>
+                      <span className="font-medium">{transaction.merchant_name}</span>
+                    </div>
+                    <div className="flex justify-between text-sm">
+                      <span className="text-muted-foreground">{t.account}</span>
+                      <span className="font-mono" dir="ltr">{transaction.account_id}</span>
+                    </div>
+                  </div>
 
-              <p className="text-xs text-center text-muted-foreground">
-                If you did not initiate this payment or don&apos;t recognize the person in the photo, click Reject.
-              </p>
-            </>
-          )}
-        </CardContent>
-      </Card>
-    </main>
+                  <div className="bg-success/10 border-2 border-success/30 p-4 rounded-lg text-center">
+                    <p className="text-xs text-muted-foreground mb-1">{t.antiPhishingLabel}</p>
+                    <p className="font-mono text-xl font-bold text-success">{transaction.anti_phishing_code}</p>
+                    <p className="text-xs text-muted-foreground mt-2">{t.antiPhishingHint}</p>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <p className="text-sm text-muted-foreground text-center">{t.requesterPhoto}</p>
+                    <div className="flex justify-center">
+                      {transaction.selfie_url ? (
+                        <img
+                          src={transaction.selfie_url}
+                          alt={t.requesterAlt}
+                          className="size-32 object-cover rounded-xl border-2 border-primary/30 shadow-retina-card"
+                        />
+                      ) : (
+                        <VectorUserAvatar className="size-32 rounded-xl ring-1 ring-primary/20 dark:ring-white/10 shadow-retina-card" />
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex gap-3 pt-4">
+                    <Button
+                      variant="outline"
+                      className="flex-1 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive bg-transparent"
+                      onClick={() => handleVerify('reject')}
+                      disabled={isProcessing}
+                    >
+                      {isProcessing ? t.processing : t.reject}
+                    </Button>
+                    <Button
+                      className="flex-1 bg-success text-white hover:bg-success/90"
+                      onClick={() => handleVerify('approve')}
+                      disabled={isProcessing}
+                    >
+                      {isProcessing ? t.processing : t.approve}
+                    </Button>
+                  </div>
+
+                  <p className="text-xs text-center text-muted-foreground">{t.footerWarning}</p>
+                </>
+              )}
+            </CardContent>
+          </Card>
+        )}
+      </main>
+    </div>
   )
 }

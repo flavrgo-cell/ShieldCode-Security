@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { useI18n } from "@/lib/i18n";
+import { LanguageSwitcher } from "@/components/language-switcher";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 /* ------------------------------------------------------------------------------------------
  * Secure Interstitial Verification Page  —  /go/:hash
@@ -188,10 +191,12 @@ function CircularIndicator({ phase, paused }: { phase: Phase["kind"]; paused: bo
 /* ------------------------------------ Bilingual text -------------------------------------- */
 
 function Bilingual({ ar, en, className = "" }: { ar: ReactNode; en: ReactNode; className?: string }) {
+  const { locale, dir } = useI18n();
   return (
-    <div className={className}>
-      <p dir="rtl" lang="ar" className="text-lg font-semibold leading-relaxed text-slate-800">{ar}</p>
-      <p dir="ltr" lang="en" className="mt-1 text-sm leading-relaxed text-slate-500">{en}</p>
+    <div dir={dir} className={className}>
+      <p className="text-base font-semibold leading-relaxed text-foreground">
+        {locale === "ar" ? ar : en}
+      </p>
     </div>
   );
 }
@@ -199,6 +204,8 @@ function Bilingual({ ar, en, className = "" }: { ar: ReactNode; en: ReactNode; c
 /* --------------------------------------- Page ---------------------------------------------- */
 
 export function SecureInterstitialPage({ hash }: { hash: string }) {
+  const { locale, dir } = useI18n();
+  const isAr = locale === "ar";
   const [phase, setPhase] = useState<Phase>({ kind: "verifying" });
   const [secondsLeft, setSecondsLeft] = useState(REDIRECT_SECONDS);
   const [cancelled, setCancelled] = useState(false);
@@ -290,7 +297,11 @@ export function SecureInterstitialPage({ hash }: { hash: string }) {
   }, [phase]);
 
   return (
-    <main className="anti-banding-canvas relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-10 text-slate-900 dark:text-slate-100">
+    <main dir={dir} className="anti-banding-canvas relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-4 py-10 text-foreground">
+      <div className="absolute top-4 end-4 z-20 flex items-center gap-2">
+        <LanguageSwitcher />
+        <ThemeToggle />
+      </div>
       {/* Decorative background radial glows (zero blur filter overhead) */}
       <div
         aria-hidden="true"
@@ -349,47 +360,49 @@ export function SecureInterstitialPage({ hash }: { hash: string }) {
                 en={<>This is an official link from <span className="font-semibold text-teal-700 dark:text-cyan-300">{institution}</span>.</>}
               />
 
-              <p dir="ltr" className="mx-auto w-fit max-w-full truncate rounded-full bg-slate-100 dark:bg-[#09202b] px-3 py-1 font-mono text-xs text-slate-600 dark:text-cyan-200">
-                🔒 {targetHost}
+              <p dir="ltr" className="mx-auto inline-flex w-fit max-w-full items-center gap-1.5 truncate rounded-full bg-muted px-3 py-1 font-mono text-xs text-foreground">
+                <LockIcon className="size-3.5 text-primary shrink-0" />
+                <span>{targetHost}</span>
               </p>
 
               {phase.kind === "verified" && !cancelled && (
                 <Bilingual
-                  ar={<>سيتم تحويلك بأمان خلال <span className="tabular-nums text-teal-700 dark:text-cyan-300">{secondsLeft}</span> ثوانٍ...</>}
-                  en={<>Redirecting you securely in <span className="tabular-nums font-semibold text-teal-700 dark:text-cyan-300">{secondsLeft}</span> seconds...</>}
+                  ar={<>سيتم تحويلك بأمان خلال <span className="tabular-nums text-primary">{secondsLeft}</span> ثوانٍ...</>}
+                  en={<>Redirecting you securely in <span className="tabular-nums font-semibold text-primary">{secondsLeft}</span> seconds...</>}
                 />
               )}
 
-              <div className="flex flex-col gap-3 sm:flex-row-reverse sm:justify-center">
+              <div className="flex flex-col gap-3 sm:flex-row sm:justify-center">
                 {(cancelled || phase.kind === "no-word") && (
                   <button
                     type="button"
                     onClick={() => go(phase.target)}
-                    className="rounded-xl bg-gradient-to-r from-teal-600 to-cyan-700 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-teal-600/20 transition hover:from-teal-700 hover:to-cyan-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2"
+                    className="rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm transition hover:bg-primary/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                   >
-                    متابعة • Continue
+                    {isAr ? "متابعة إلى الوجهة" : "Continue"}
                   </button>
                 )}
                 {phase.kind === "verified" && !cancelled && (
                   <button
                     type="button"
                     onClick={() => setCancelled(true)}
-                    className="rounded-xl border border-slate-200 dark:border-teal-800 px-5 py-2.5 text-sm font-medium text-slate-600 dark:text-slate-300 transition hover:bg-slate-50 dark:hover:bg-teal-950/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2"
+                    className="rounded-xl border border-border px-5 py-2.5 text-sm font-medium text-muted-foreground transition hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                   >
-                    إيقاف • Stop
+                    {isAr ? "إيقاف التحويل" : "Stop Redirect"}
                   </button>
                 )}
               </div>
 
-              <p dir="rtl" className="text-xs leading-relaxed text-slate-400">
-                إذا لم تتعرّف على كلمتك السرية أعلاه، أغلق هذه الصفحة فوراً.
-                <span dir="ltr" className="block">If you don&apos;t recognise the Secret Word above, close this page immediately.</span>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {isAr
+                  ? "إذا لم تتعرّف على كلمتك السرية أعلاه، أغلق هذه الصفحة فوراً."
+                  : "If you don't recognise the Secret Word above, close this page immediately."}
               </p>
             </motion.div>
           )}
 
           {phase.kind === "invalid" && invalidCopy && (
-            <motion.div key="invalid" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mt-6 rounded-2xl border border-amber-200 dark:border-amber-500/40 bg-amber-50 dark:bg-amber-950/40 p-4">
+            <motion.div key="invalid" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mt-6 rounded-2xl border border-destructive/30 bg-destructive/10 p-4">
               <Bilingual ar={invalidCopy.ar} en={invalidCopy.en} />
             </motion.div>
           )}
@@ -400,18 +413,19 @@ export function SecureInterstitialPage({ hash }: { hash: string }) {
 }
 
 function SecretWordBadge({ word }: { word: string }) {
+  const { locale } = useI18n();
   return (
     <motion.div
       initial={{ scale: 0.6, opacity: 0 }}
       animate={{ scale: 1, opacity: 1 }}
       transition={{ type: "spring", stiffness: 360, damping: 16, delay: 0.1 }}
-      className="relative mx-auto rounded-2xl border-2 border-teal-400 dark:border-cyan-500/60 bg-gradient-to-br from-teal-50 to-cyan-50 dark:from-teal-950/80 dark:to-[#09202b] px-6 py-4 shadow-[0_0_28px_rgba(34,211,238,0.35)]"
+      className="relative mx-auto rounded-2xl border border-primary/40 bg-primary/10 px-6 py-4"
     >
-      <p className="text-xs font-medium text-teal-700 dark:text-cyan-300">
-        <span dir="rtl">كلمتك السرية</span> • <span dir="ltr">Your Secret Word</span>
+      <p className="text-xs font-bold text-primary dark:text-secondary-aqua">
+        {locale === "ar" ? "كلمتك السرية الموثقة" : "Your Verified Secret Word"}
       </p>
       {/* Rendered as plain text by React (auto-escaped); never placed in the URL or document title. */}
-      <p dir="ltr" className="mt-1 break-all font-mono text-3xl font-extrabold tracking-wider text-teal-800">
+      <p dir="ltr" className="mt-1 break-all font-mono text-3xl font-extrabold tracking-wider text-foreground">
         {word}
       </p>
     </motion.div>

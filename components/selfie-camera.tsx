@@ -4,53 +4,59 @@ import React, { useRef, useState, useCallback, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Camera, RotateCcw, Check, X, Upload, RefreshCw, AlertCircle } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useI18n } from '@/lib/i18n'
 
 interface SelfieCameraProps {
   onCapture: (imageDataUrl: string) => void
   onCancel: () => void
 }
 
+type CameraErrorKind = 'unsupported' | 'denied' | 'not_found' | 'unavailable'
+
 export function SelfieCamera({ onCapture, onCancel }: SelfieCameraProps) {
+  const { locale, dir } = useI18n()
+  const isAr = locale === 'ar'
   const videoRef = useRef<HTMLVideoElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const [stream, setStream] = useState<MediaStream | null>(null)
+  const streamRef = useRef<MediaStream | null>(null)
   const [capturedImage, setCapturedImage] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [errorKind, setErrorKind] = useState<CameraErrorKind | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
   const stopCamera = useCallback(() => {
-    if (stream) {
-      stream.getTracks().forEach(track => track.stop())
-      setStream(null)
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(track => track.stop())
+      streamRef.current = null
     }
-  }, [stream])
+  }, [])
 
   const startCamera = useCallback(async () => {
     try {
       setIsLoading(true)
-      setError(null)
+      setErrorKind(null)
 
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-        throw new Error('Camera is not supported in this browser environment.')
+        setErrorKind('unsupported')
+        return
       }
 
       const mediaStream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false
       })
-      setStream(mediaStream)
+      streamRef.current = mediaStream
       if (videoRef.current) {
         videoRef.current.srcObject = mediaStream
       }
     } catch (err: unknown) {
       const errorObj = err as { name?: string; message?: string }
       if (errorObj?.name === 'NotAllowedError' || errorObj?.name === 'PermissionDeniedError') {
-        setError('Camera permission denied. Please allow camera access in your browser settings, or upload a photo instead.')
+        setErrorKind('denied')
       } else if (errorObj?.name === 'NotFoundError' || errorObj?.name === 'DevicesNotFoundError') {
-        setError('No camera detected on this device. You can upload a photo instead.')
+        setErrorKind('not_found')
       } else {
-        setError(errorObj?.message || 'Unable to access camera. Please check your permissions or upload a photo.')
+        setErrorKind('unavailable')
       }
       console.error('Camera error:', err)
     } finally {
@@ -70,7 +76,7 @@ export function SelfieCamera({ onCapture, onCancel }: SelfieCameraProps) {
       const video = videoRef.current
       const canvas = canvasRef.current
       const ctx = canvas.getContext('2d')
-      
+
       if (ctx) {
         canvas.width = video.videoWidth
         canvas.height = video.videoHeight
@@ -90,7 +96,7 @@ export function SelfieCamera({ onCapture, onCancel }: SelfieCameraProps) {
         if (event.target?.result) {
           setCapturedImage(event.target.result as string)
           stopCamera()
-          setError(null)
+          setErrorKind(null)
         }
       }
       reader.readAsDataURL(file)
@@ -108,39 +114,61 @@ export function SelfieCamera({ onCapture, onCancel }: SelfieCameraProps) {
     }
   }, [capturedImage, onCapture])
 
+  const errorMessage =
+    errorKind === 'unsupported'
+      ? isAr
+        ? 'الكاميرا غير مدعومة في هذا المتصفح. يمكنك رفع صورة شخصية مباشرة لإتمام التحقق.'
+        : 'Camera access is not supported in this browser. Upload a photo directly to complete verification.'
+      : errorKind === 'denied'
+      ? isAr
+        ? 'تم حظر الوصول إلى الكاميرا. اسمح بصلاحية الكاميرا من شريط عنوان المتصفح أو ارفع صورة بدلاً من ذلك.'
+        : 'Camera permission was denied. Allow camera access in your browser address bar, or upload a photo instead.'
+      : errorKind === 'not_found'
+      ? isAr
+        ? 'لم يتم العثور على كاميرا متصلة بجهازك. يمكنك رفع صورة شخصية للمتابعة.'
+        : 'No camera was detected on this device. Upload a photo directly to continue.'
+      : errorKind === 'unavailable'
+      ? isAr
+        ? 'تعذر تشغيل الكاميرا حالياً. تحقق من عدم استخدامها في تطبيق آخر أو ارفع صورة مباشرة.'
+        : 'Unable to start the camera. Check that no other app is using it, or upload a photo instead.'
+      : null
+
   return (
-    <div className="flex flex-col items-center gap-4">
+    <div dir={dir} className="flex flex-col items-center gap-4">
       {/* Hidden file input for photo upload fallback */}
       <input
         type="file"
         ref={fileInputRef}
         accept="image/*"
+        aria-label={isAr ? 'رفع صورة شخصية للتحقق' : 'Upload selfie photo for verification'}
         className="hidden"
         onChange={handleFileUpload}
       />
 
-      <div className="relative w-full max-w-md aspect-[4/3] bg-muted rounded-lg overflow-hidden">
-        {isLoading && !capturedImage && !error && (
+      <div className="relative w-full max-w-md aspect-[4/3] bg-muted rounded-2xl overflow-hidden border border-border">
+        {isLoading && !capturedImage && !errorMessage && (
           <div className="absolute inset-0 flex items-center justify-center">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
           </div>
         )}
-        
-        {error && (
+
+        {errorMessage && (
           <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center bg-muted/95 z-10">
             <AlertCircle className="w-10 h-10 text-destructive mb-2" />
-            <p className="text-destructive font-medium text-sm mb-1">{error}</p>
-            <p className="text-xs text-muted-foreground mb-4">
-              Click the camera/lock icon in your browser address bar to allow permissions, or upload a photo directly.
+            <p className="text-destructive font-bold text-sm mb-1.5 leading-relaxed">{errorMessage}</p>
+            <p className="text-xs text-muted-foreground mb-4 leading-relaxed">
+              {isAr
+                ? 'يمكنك المتابعة فوراً برفع صورة واضحة لوجهك من جهازك، أو إعادة محاولة تشغيل الكاميرا.'
+                : 'You can continue immediately by uploading a clear face photo from your device, or retry starting the camera.'}
             </p>
-            <div className="flex gap-2">
-              <Button size="sm" variant="outline" onClick={startCamera}>
-                <RefreshCw className="w-3.5 h-3.5 mr-1" />
-                Try Again
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button size="sm" variant="outline" className="min-h-[44px] px-4 rounded-xl cursor-pointer" onClick={startCamera}>
+                <RefreshCw className="w-3.5 h-3.5 me-1.5" />
+                <span>{isAr ? 'إعادة تشغيل الكاميرا' : 'Retry Camera'}</span>
               </Button>
-              <Button size="sm" onClick={() => fileInputRef.current?.click()}>
-                <Upload className="w-3.5 h-3.5 mr-1" />
-                Upload Photo
+              <Button size="sm" className="min-h-[44px] px-4 rounded-xl cursor-pointer" onClick={() => fileInputRef.current?.click()}>
+                <Upload className="w-3.5 h-3.5 me-1.5" />
+                <span>{isAr ? 'رفع صورة من الجهاز' : 'Upload Photo'}</span>
               </Button>
             </div>
           </div>
@@ -155,19 +183,19 @@ export function SelfieCamera({ onCapture, onCancel }: SelfieCameraProps) {
             onLoadedMetadata={() => setIsLoading(false)}
             className={cn(
               "w-full h-full object-cover scale-x-[-1] gpu-accelerated",
-              (isLoading || !!error) && "opacity-0"
+              (isLoading || !!errorMessage) && "opacity-0"
             )}
           />
         ) : (
           <img
             src={capturedImage}
-            alt="Captured selfie"
+            alt={isAr ? 'صورة السيلفي الملتقطة للتحقق' : 'Captured selfie for verification'}
             className="w-full h-full object-cover scale-x-[-1] gpu-accelerated"
           />
         )}
 
         {/* Face guide overlay */}
-        {!capturedImage && !error && (
+        {!capturedImage && !errorMessage && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
             <div className="w-48 h-60 border-2 border-dashed border-primary/50 rounded-full" />
           </div>
@@ -176,38 +204,41 @@ export function SelfieCamera({ onCapture, onCancel }: SelfieCameraProps) {
         <canvas ref={canvasRef} className="hidden" />
       </div>
 
-      <p className="text-sm text-muted-foreground text-center max-w-md">
-        {capturedImage 
-          ? "Review your photo. Make sure your face is clearly visible."
-          : "Position your face within the guide and take a photo for verification, or upload a photo."
-        }
+      <p className="text-sm text-muted-foreground text-center max-w-md leading-relaxed">
+        {capturedImage
+          ? isAr
+            ? 'تأكد من وضوح ملامح الوجه والإضاءة قبل إرسال الصورة لتأكيد الدفع.'
+            : 'Check that your face is clearly visible before submitting the photo for payment approval.'
+          : isAr
+          ? 'ضع وجهك داخل الإطار المنقط والتقط صورة للتحقق من الهوية، أو ارفع صورة من جهازك.'
+          : 'Center your face inside the dashed guide and take a photo, or upload an existing photo.'}
       </p>
 
       <div className="flex flex-wrap justify-center gap-3">
         {!capturedImage ? (
           <>
-            <Button variant="outline" onClick={onCancel}>
-              <X className="w-4 h-4 mr-2" />
-              Cancel
+            <Button variant="outline" className="min-h-[44px] px-4 rounded-xl cursor-pointer" onClick={onCancel}>
+              <X className="w-4 h-4 me-2" />
+              <span>{isAr ? 'رجوع لطرق الدفع' : 'Back to Payment Methods'}</span>
             </Button>
-            <Button variant="secondary" onClick={() => fileInputRef.current?.click()}>
-              <Upload className="w-4 h-4 mr-2" />
-              Upload Photo
+            <Button variant="secondary" className="min-h-[44px] px-4 rounded-xl cursor-pointer" onClick={() => fileInputRef.current?.click()}>
+              <Upload className="w-4 h-4 me-2" />
+              <span>{isAr ? 'رفع صورة' : 'Upload Photo'}</span>
             </Button>
-            <Button onClick={capturePhoto} disabled={isLoading || !!error}>
-              <Camera className="w-4 h-4 mr-2" />
-              Take Photo
+            <Button className="min-h-[44px] px-5 rounded-xl cursor-pointer" onClick={capturePhoto} disabled={isLoading || !!errorMessage}>
+              <Camera className="w-4 h-4 me-2" />
+              <span>{isAr ? 'التقاط صورة السيلفي' : 'Take Selfie Photo'}</span>
             </Button>
           </>
         ) : (
           <>
-            <Button variant="outline" onClick={retake}>
-              <RotateCcw className="w-4 h-4 mr-2" />
-              Retake
+            <Button variant="outline" className="min-h-[44px] px-4 rounded-xl cursor-pointer" onClick={retake}>
+              <RotateCcw className="w-4 h-4 me-2" />
+              <span>{isAr ? 'إلتقاط صورة جديدة' : 'Retake Photo'}</span>
             </Button>
-            <Button onClick={confirmPhoto}>
-              <Check className="w-4 h-4 mr-2" />
-              Confirm
+            <Button className="min-h-[44px] px-5 rounded-xl cursor-pointer" onClick={confirmPhoto}>
+              <Check className="w-4 h-4 me-2" />
+              <span>{isAr ? 'تأكيد الصورة وإرسال الطلب' : 'Confirm Selfie & Submit'}</span>
             </Button>
           </>
         )}

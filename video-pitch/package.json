@@ -1,0 +1,22 @@
+{
+  "name": "mawthouq-video-pitch",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Isolated Remotion 1080p 60fps Executive Pitch Video for ShieldCode & SecurePay (Mawthouq / DzExpress)",
+  "scripts": {
+    "dev": "remotion studio",
+    "render": "remotion render src/index.ts MawthouqPitchVideo ../docs/Mawthouq_Pitch_Video.mp4 --codec=h264 --crf=18 --pixel-format=yuv420p"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.240",
+    "@remotion/transitions": "^4.0.240",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "remotion": "^4.0.240"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.18",
+    "typescript": "^5.7.2"
+  }
+}

@@ -1,10 +1,13 @@
 import { PrivateRoute } from "@/components/auth/private-route";
-import { UnifiedPlatform } from "@/components/unified-platform";
+import { SaasGlassShell } from "@/components/saas-glass-shell";
+import { HomeHubView } from "@/components/home-hub-view";
 
 export default function HomePage() {
   return (
     <PrivateRoute>
-      <UnifiedPlatform initialSection="all" />
+      <SaasGlassShell>
+        <HomeHubView />
+      </SaasGlassShell>
     </PrivateRoute>
   );
 }

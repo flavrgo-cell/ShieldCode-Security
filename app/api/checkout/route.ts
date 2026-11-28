@@ -1,6 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { createClient, getServerSupabase } from '@/lib/supabase/api'
 import { findAccountForCheckout } from '@/lib/supabase/db'
+import { isEmailGatewayConfigured, sendStampedEmail } from '@/lib/stamped-email'
 
 function generateToken(): string {
   return `txn_${Date.now()}_${Math.random().toString(36).substring(2, 15)}`
@@ -18,26 +19,48 @@ async function sendEmailAsync(
   transactionId: string
 ) {
   try {
-    // Log verification details for admin dashboard instead of sending email
+    // 1. Dispatch real stamped anti-phishing verification email when Gmail SMTP / SMTP / Resend is configured
+    let deliveryProvider = 'logged_only'
+    let messageId: string | null = null
+
+    if (isEmailGatewayConfigured() && toEmail) {
+      const emailRes = await sendStampedEmail({
+        to: toEmail,
+        antiPhishingCode,
+        locale: 'ar',
+        subject: `تأكيد عملية دفع بقيمة ${amount} د.ج لدى ${merchantName}`,
+        heading: `طلب موافقة على عملية دفع — ${merchantName}`,
+        bodyLines: [
+          `مرحباً ${ownerName}، تم طلب عملية دفع على حسابك (${accountId}) بقيمة ${amount} د.ج لصالح ${merchantName}.`,
+          'تأكد أولاً من تطابق ختم الأمان الشخصي في الأعلى مع كودك المسجل قبل الموافقة أو الرفض.',
+        ],
+        ctaLabel: 'موافقة وتأكيد الدفع',
+        ctaUrl: approveUrl,
+        secondaryCtaLabel: 'رفض وحظر العملية',
+        secondaryCtaUrl: rejectUrl,
+      })
+      if (emailRes.ok) {
+        deliveryProvider = emailRes.provider
+        messageId = emailRes.messageId
+      }
+    }
+
+    // 2. Record audit trail in Supabase verification_logs
     const supabase = createClient()
-    console.log(`[v0] Verification email for ${toEmail}:
-    Account Owner: ${ownerName}
-    Anti-Phishing Code: ${antiPhishingCode}
-    Approve: ${approveUrl}
-    Reject: ${rejectUrl}`)
-    
     await supabase.from('verification_logs').insert({
       transaction_id: transactionId,
       action: 'email_sent',
-      metadata: { 
+      metadata: {
         to: toEmail,
-        antiPhishingCode: antiPhishingCode,
-        approveUrl: approveUrl,
-        rejectUrl: rejectUrl
-      }
+        provider: deliveryProvider,
+        messageId,
+        antiPhishingCode,
+        approveUrl,
+        rejectUrl,
+      },
     })
   } catch (error) {
-    console.error('[v0] Failed to log verification:', error)
+    console.error('[ShieldCode] Failed to dispatch/log verification email:', error)
   }
 }
 
@@ -134,20 +157,24 @@ export async function POST(request: NextRequest) {
     const approveUrl = `${baseUrl}/verify?token=${verificationToken}&action=approve`
     const rejectUrl = `${baseUrl}/verify?token=${verificationToken}&action=reject`
 
-    // Email sending is fire-and-forget, don't block the transaction
+    // Email sending runs in after() so it completes reliably without blocking the response
     if (process.env.RESEND_API_KEY && process.env.RESEND_FROM_EMAIL) {
-      sendEmailAsync(
-        account.owner_email,
-        account.owner_name,
-        merchantName,
-        accountId,
-        amount,
-        account.anti_phishing_code,
-        approveUrl,
-        rejectUrl,
-        transaction.id
-      ).catch((err) => {
-        console.error('Background email error:', err)
+      after(async () => {
+        try {
+          await sendEmailAsync(
+            account.owner_email,
+            account.owner_name,
+            merchantName,
+            accountId,
+            amount,
+            account.anti_phishing_code,
+            approveUrl,
+            rejectUrl,
+            transaction.id
+          )
+        } catch (err) {
+          console.error('Background email error:', err)
+        }
       })
     }
 

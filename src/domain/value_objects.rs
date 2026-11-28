@@ -171,6 +171,60 @@ impl VerifiedJwtClaims {
     }
 }
 
+/// Verified JWT claims issued by Supabase Auth (Phone OTP / GoTrue HS256 access tokens).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SupabaseJwtClaims {
+    pub sub: Uuid,
+    #[serde(default)]
+    pub phone: Option<String>,
+    #[serde(default)]
+    pub email: Option<String>,
+    #[serde(default)]
+    pub role: Option<String>,
+    pub exp: usize,
+    #[serde(default)]
+    pub iat: Option<usize>,
+}
+
+impl SupabaseJwtClaims {
+    /// Maps verified Supabase Auth claims into internal `VerifiedJwtClaims` while rejecting `anon` tokens.
+    pub fn into_verified_claims(self) -> VaultResult<VerifiedJwtClaims> {
+        let has_verified_phone = self
+            .phone
+            .as_deref()
+            .map(|p| !p.trim().is_empty())
+            .unwrap_or(false);
+        let has_verified_email = self
+            .email
+            .as_deref()
+            .map(|e| !e.trim().is_empty())
+            .unwrap_or(false);
+        let is_authenticated_role = self
+            .role
+            .as_deref()
+            .map(|r| r == "authenticated" || r == "service_role")
+            .unwrap_or(false);
+
+        if (!is_authenticated_role && !has_verified_phone && !has_verified_email)
+            || self.role.as_deref() == Some("anon")
+        {
+            return Err(VaultError::Unauthorized(
+                "Supabase JWT does not represent an authenticated user session",
+            ));
+        }
+
+        Ok(VerifiedJwtClaims {
+            sub: self.sub,
+            tid: PUBLIC_SAAS_TENANT_UUID,
+            email_verified: has_verified_email || is_authenticated_role,
+            phone_verified: has_verified_phone || is_authenticated_role,
+            iat: self.iat.unwrap_or(self.exp),
+            exp: self.exp,
+            jti: format!("supa-{}", self.sub),
+        })
+    }
+}
+
 /// Validated external customer account reference supplied by a financial institution or SaaS user ID.
 #[derive(Clone, PartialEq, Eq, Zeroize, ZeroizeOnDrop)]
 pub struct ExternalAccountRef(String);

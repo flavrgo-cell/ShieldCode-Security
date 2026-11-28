@@ -11,6 +11,7 @@ export interface RealisticEdahabiaCardProps {
   last4: string;
   protectSmsLinks: boolean;
   isAr: boolean;
+  sealPulseKey?: number;
 }
 
 /**
@@ -24,9 +25,18 @@ export const RealisticEdahabiaCard = React.memo(function RealisticEdahabiaCard({
   secretWord,
   protectSmsLinks,
   isAr,
+  sealPulseKey = 0,
 }: RealisticEdahabiaCardProps) {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
+  const [sealedJustNow, setSealedJustNow] = React.useState(false);
+
+  useEffect(() => {
+    if (sealPulseKey <= 0) return;
+    setSealedJustNow(true);
+    const timer = window.setTimeout(() => setSealedJustNow(false), 2600);
+    return () => window.clearTimeout(timer);
+  }, [sealPulseKey]);
 
   useEffect(() => {
     return () => {
@@ -39,11 +49,14 @@ export const RealisticEdahabiaCard = React.memo(function RealisticEdahabiaCard({
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const el = cardRef.current;
     if (!el) return;
+    const prefersReduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const rect = el.getBoundingClientRect();
     const px = (e.clientX - rect.left) / rect.width;
     const py = (e.clientY - rect.top) / rect.height;
-    const ry = (px - 0.5) * 7;
-    const rx = (0.5 - py) * 7;
+    const ry = prefersReduced ? 0 : (px - 0.5) * 7;
+    const rx = prefersReduced ? 0 : (0.5 - py) * 7;
     const gx = Math.round(px * 100);
     const gy = Math.round(py * 100);
 
@@ -85,7 +98,7 @@ export const RealisticEdahabiaCard = React.memo(function RealisticEdahabiaCard({
         onPointerLeave={handlePointerLeave}
         style={{
           transform: "rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg))",
-          transition: "transform 150ms cubic-bezier(0.22, 1, 0.36, 1)",
+          transition: "transform 160ms cubic-bezier(0.16, 1, 0.3, 1)",
         }}
         className="relative aspect-[1240/819] w-full max-w-[445px] select-none overflow-hidden rounded-[20px] border border-sky-900/70 bg-[#051a30] ring-1 ring-inset ring-sky-200/35 shadow-[0_20px_42px_-14px_rgba(2,12,18,0.55),0_10px_20px_-8px_rgba(8,145,178,0.28)]"
       >
@@ -118,12 +131,23 @@ export const RealisticEdahabiaCard = React.memo(function RealisticEdahabiaCard({
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 rounded-[20px] shadow-[inset_0_1px_1px_rgba(255,255,255,0.28),inset_0_-2px_6px_rgba(2,10,24,0.45)]"
         />
+        {sealPulseKey > 0 && (
+          <div
+            key={sealPulseKey}
+            aria-hidden="true"
+            className="card-seal-sweep pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-transparent via-amber-100/45 to-transparent"
+          />
+        )}
       </div>
 
       {/* 3. Live Protected Card Binding Telemetry (Positioned below card without altering card face) */}
       <div
         dir={isAr ? "rtl" : "ltr"}
-        className="mt-3 w-full max-w-[445px] rounded-2xl border border-teal-500/25 dark:border-cyan-400/20 bg-white/95 dark:bg-[#061820]/95 px-4 py-3 shadow-sm space-y-2"
+        className={`mt-3 w-full max-w-[445px] rounded-2xl border bg-white/95 dark:bg-[#061820]/95 px-4 py-3 shadow-sm space-y-2 transition-colors duration-200 ${
+          sealedJustNow
+            ? "border-emerald-500/70 dark:border-emerald-400/60"
+            : "border-teal-500/25 dark:border-cyan-400/20"
+        }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 rounded-xl border border-teal-500/35 bg-teal-50 dark:bg-[#031017] px-2.5 py-1">
@@ -132,31 +156,43 @@ export const RealisticEdahabiaCard = React.memo(function RealisticEdahabiaCard({
               [{secretWord}]
             </span>
           </div>
-          <span className="rounded-full border border-teal-500/30 bg-teal-500/10 dark:bg-teal-500/20 px-2.5 py-0.5 text-[11px] font-extrabold text-teal-800 dark:text-cyan-200">
-            {protectSmsLinks
+          <span
+            role="status"
+            aria-live="polite"
+            className={`rounded-full border px-2.5 py-0.5 text-xs font-extrabold transition-colors duration-200 ${
+              sealedJustNow
+                ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                : "border-teal-500/30 bg-teal-500/10 dark:bg-teal-500/20 text-teal-800 dark:text-cyan-200"
+            }`}
+          >
+            {sealedJustNow
               ? isAr
-                ? "محمية • /go/:hash ✓"
-                : "Shielded • /go/:hash ✓"
+                ? "تم الختم والتوثيق بالبطاقة"
+                : "Cryptographically Sealed"
+              : protectSmsLinks
+              ? isAr
+                ? "محمية • /go/:hash"
+                : "Shielded • /go/:hash"
               : isAr
               ? "ختم SMS مفعل"
               : "SMS Stamp Active"}
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs pt-1 border-t border-slate-200/70 dark:border-teal-900/50">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs pt-1 border-t border-[#cbe8e5] dark:border-[#133c48]">
           <div className="min-w-0">
-            <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block">
+            <span className="text-xs font-bold text-[#47656b] dark:text-[#94b8be] block">
               {isAr ? "حامل البطاقة المحمية" : "Protected Cardholder"}
             </span>
-            <span className="font-extrabold text-slate-900 dark:text-white truncate block">
+            <span className="font-extrabold text-[#0b1e23] dark:text-[#ecfeff] truncate block">
               {holderName}
             </span>
           </div>
           <div dir="ltr" className="text-right">
-            <span className="font-mono text-[11px] font-extrabold text-slate-800 dark:text-cyan-100 tabular-nums block">
+            <span className="font-mono text-xs font-extrabold text-[#0b1e23] dark:text-[#ecfeff] tabular-nums block">
               {maskedPan}
             </span>
-            <span className="font-mono text-[10px] font-bold text-teal-700 dark:text-teal-300 tabular-nums block">
+            <span className="font-mono text-xs font-bold text-[#0d9488] dark:text-[#22d3ee] tabular-nums block">
               BaridiMob: {phoneMasked}
             </span>
           </div>

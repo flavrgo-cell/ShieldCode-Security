@@ -21,7 +21,8 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 use crate::domain::entities::SaasUser;
 use crate::domain::ports::VaultCryptoPort;
 use crate::domain::value_objects::{
-    AntiPhishingCode, ExternalAccountRef, TenantId, TwoFactorOtp, VerifiedJwtClaims,
+    AntiPhishingCode, ExternalAccountRef, SupabaseJwtClaims, TenantId, TwoFactorOtp,
+    VerifiedJwtClaims,
 };
 use crate::error::{VaultError, VaultResult};
 
@@ -190,11 +191,19 @@ impl fmt::Debug for EncryptedCodePacket {
 #[derive(Zeroize, ZeroizeOnDrop)]
 pub struct Aes256GcmVaultCrypto {
     master_key: [u8; KEY_SIZE],
+    #[zeroize(skip)]
+    supabase_decoding_key: Option<DecodingKey>,
 }
 
 impl fmt::Debug for Aes256GcmVaultCrypto {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Aes256GcmVaultCrypto { master_key: [REDACTED] }")
+        f.debug_struct("Aes256GcmVaultCrypto")
+            .field("master_key", &"[REDACTED]")
+            .field(
+                "supabase_jwt_configured",
+                &self.supabase_decoding_key.is_some(),
+            )
+            .finish()
     }
 }
 
@@ -204,9 +213,22 @@ impl Aes256GcmVaultCrypto {
     pub fn new(master_key: Zeroizing<[u8; KEY_SIZE]>) -> Self {
         let mut instance = Self {
             master_key: [0u8; KEY_SIZE],
+            supabase_decoding_key: None,
         };
         instance.master_key.copy_from_slice(master_key.as_ref());
         instance
+    }
+
+    /// Pre-computes and caches the Supabase Auth HS256 `DecodingKey` once at startup
+    /// so request-path JWT verification runs in sub-millisecond memory with zero env syscalls.
+    pub fn with_supabase_jwt_secret(mut self, secret: Option<&str>) -> Self {
+        if let Some(raw) = secret {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() && !trimmed.contains("your-supabase") {
+                self.supabase_decoding_key = Some(DecodingKey::from_secret(trimmed.as_bytes()));
+            }
+        }
+        self
     }
 
     pub fn from_env() -> Result<Self, CryptoError> {
@@ -476,11 +498,27 @@ impl VaultCryptoPort for Aes256GcmVaultCrypto {
         validation.validate_exp = true;
         validation.leeway = 5;
 
-        let token_data = decode::<VerifiedJwtClaims>(token, &decoding_key, &validation)
-            .map_err(|_| VaultError::Unauthorized("Invalid or expired Bearer JWT token"))?;
+        if let Ok(token_data) = decode::<VerifiedJwtClaims>(token, &decoding_key, &validation) {
+            token_data.claims.ensure_fully_verified()?;
+            return Ok(token_data.claims);
+        }
 
-        token_data.claims.ensure_fully_verified()?;
-        Ok(token_data.claims)
+        if let Some(supa_key) = self.supabase_decoding_key.as_ref() {
+            let mut supa_validation = Validation::new(Algorithm::HS256);
+            supa_validation.validate_aud = false;
+            supa_validation.validate_exp = true;
+            supa_validation.leeway = 5;
+
+            if let Ok(supa_data) =
+                decode::<SupabaseJwtClaims>(token, supa_key, &supa_validation)
+            {
+                let claims = supa_data.claims.into_verified_claims()?;
+                claims.ensure_fully_verified()?;
+                return Ok(claims);
+            }
+        }
+
+        Err(VaultError::Unauthorized("Invalid or expired Bearer JWT token"))
     }
 
     fn encrypt_code(

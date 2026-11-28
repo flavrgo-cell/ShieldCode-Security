@@ -10,7 +10,7 @@
 
 export const EDAHABIA_BIN_PREFIX = "6280";
 export const ALGERIAN_MOBILE_REGEX = /^\+213[567][0-9]{8}$/;
-export const SECRET_WORD_REGEX = /^[A-Za-z0-9\u0600-\u06FF_\-\s]{3,20}$/;
+export const SECRET_WORD_REGEX = /^[A-Za-z0-9\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\u200C_\-\s]{3,20}$/;
 
 export type EdahabiaInputMode = "last4" | "full16";
 
@@ -32,11 +32,15 @@ export interface DzPhoneValidationResult {
   errorEn?: string;
 }
 
-export function normalizeDigits(raw: string): string {
-  // Support Arabic-Indic digits (٠-٩) as well as ASCII digits
-  return raw
+/** Converts Eastern (٠-٩) and Extended/Persian (۰-۹) Arabic-Indic numerals to ASCII digits. */
+export function toAsciiDigits(raw: string): string {
+  return String(raw || "")
     .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[^0-9]/g, "");
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+}
+
+export function normalizeDigits(raw: string): string {
+  return toAsciiDigits(raw).replace(/[^0-9]/g, "");
 }
 
 export function passesLuhn(digits: string): boolean {

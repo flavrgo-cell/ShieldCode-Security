@@ -13,14 +13,18 @@ export const LanguageSwitcher = React.memo(function LanguageSwitcher() {
   return (
     <div
       role="group"
-      aria-label="Language switcher (Arabic / English)"
-      className="inline-flex items-center rounded-xl border border-teal-500/30 bg-teal-50/90 dark:bg-slate-900/80 dark:border-white/10 ring-1 ring-teal-500/15 dark:ring-white/10 p-0.5 shadow-xs"
+      aria-label={
+        locale === "ar"
+          ? "تبديل اللغة (العربية / الإنجليزية)"
+          : "Language switcher (Arabic / English)"
+      }
+      className="inline-flex min-h-[44px] items-center rounded-xl border border-[#cbe8e5] dark:border-[#133c48] bg-white/85 dark:bg-[#0b2630]/85 p-1 shadow-xs"
     >
       <button
         type="button"
         onClick={() => setLocale("ar")}
         aria-pressed={locale === "ar"}
-        className={`rounded-lg px-2.5 py-1 text-xs font-extrabold transition-colors duration-150 ${
+        className={`min-h-[34px] min-w-[36px] rounded-lg px-2.5 py-1 text-xs font-extrabold transition-colors duration-150 cursor-pointer ${
           locale === "ar"
             ? "anti-banding-teal text-white shadow-xs"
             : "text-teal-800 dark:text-slate-300 hover:bg-teal-100/70 dark:hover:bg-slate-800/60"
@@ -29,13 +33,18 @@ export const LanguageSwitcher = React.memo(function LanguageSwitcher() {
         AR
       </button>
 
-      <span className="px-0.5 text-[10px] text-teal-400 select-none">/</span>
+      <span
+        aria-hidden="true"
+        className="px-0.5 text-xs text-[#47656b] dark:text-[#94b8be] select-none"
+      >
+        /
+      </span>
 
       <button
         type="button"
         onClick={() => setLocale("en")}
         aria-pressed={locale === "en"}
-        className={`rounded-lg px-2.5 py-1 text-xs font-extrabold transition-colors duration-150 ${
+        className={`min-h-[34px] min-w-[36px] rounded-lg px-2.5 py-1 text-xs font-extrabold transition-colors duration-150 cursor-pointer ${
           locale === "en"
             ? "anti-banding-teal text-white shadow-xs"
             : "text-teal-800 dark:text-slate-300 hover:bg-teal-100/70 dark:hover:bg-slate-800/60"

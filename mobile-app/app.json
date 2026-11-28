@@ -1,0 +1,55 @@
+{
+  "expo": {
+    "name": "ShieldCode DZ",
+    "slug": "shieldcode-dz",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "shieldcode",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "splash": {
+      "backgroundColor": "#020c12",
+      "resizeMode": "contain"
+    },
+    "extra": {
+      "supportsRTL": true,
+      "forcesRTL": true
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "dz.shieldcode.mobile",
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "يستخدم ShieldCode بصمة الوجه لتأكيد عمليات الدفع بالبطاقة الذهبية وCIB وحماية خزنتك السرية.",
+        "NSCameraUsageDescription": "تُستخدم الكاميرا للتحقق البيومتري المباشر ومسح رموز الدفع الآمنة للتجار."
+      }
+    },
+    "android": {
+      "package": "dz.shieldcode.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#020c12"
+      },
+      "permissions": [
+        "CAMERA",
+        "USE_BIOMETRIC",
+        "USE_FINGERPRINT"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-localization",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "يستخدم ShieldCode بصمة الوجه لتأكيد الدفع وحماية كود الأمان الشخصي."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "السماح لـ ShieldCode باستخدام الكاميرا للتحقق البيومتري ومسح QR الدفع."
+        }
+      ]
+    ]
+  }
+}

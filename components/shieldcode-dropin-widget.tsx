@@ -41,20 +41,20 @@ const SHADOW_DOM_ENCAPSULATED_CSS = `
   :host {
     all: initial;
     display: block;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Tajawal", sans-serif;
-    color: #f8fafc;
+    font-family: "Cairo", "Almarai", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: #ecfeff;
     box-sizing: border-box;
   }
   *, *::before, *::after {
     box-sizing: border-box;
   }
   .sc-widget-shell {
-    background: linear-gradient(145deg, #0f172a 0%, #020617 100%);
-    border: 1.5px solid rgba(16, 185, 129, 0.42);
-    border-radius: 18px;
+    background: linear-gradient(145deg, #0b2630 0%, #020c12 100%);
+    border: 1.5px solid #133c48;
+    border-radius: 20px;
     padding: 20px;
-    box-shadow: 0 20px 45px -15px rgba(0, 0, 0, 0.7), 0 0 28px 0 rgba(16, 185, 129, 0.12);
-    color: #f8fafc;
+    box-shadow: 0 1px 2px rgba(2, 12, 18, 0.06), 0 8px 20px -6px rgba(13, 148, 136, 0.14);
+    color: #ecfeff;
     direction: ltr;
     text-align: left;
   }
@@ -74,20 +74,20 @@ const SHADOW_DOM_ENCAPSULATED_CSS = `
   .sc-shield-badge {
     width: 38px;
     height: 38px;
-    border-radius: 11px;
-    background: linear-gradient(135deg, #10b981 0%, #06b6d4 100%);
-    color: #020617;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #14b8a6 0%, #0891b2 100%);
+    color: #020c12;
     display: flex;
     align-items: center;
     justify-content: center;
     font-weight: 900;
-    font-size: 17px;
-    box-shadow: 0 6px 16px rgba(16, 185, 129, 0.28);
+    font-size: 16px;
+    box-shadow: 0 2px 6px rgba(2, 12, 18, 0.14), 0 10px 22px -6px rgba(20, 184, 166, 0.34);
     flex-shrink: 0;
   }
   .sc-heading {
     margin: 0;
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 800;
     color: #ffffff;
     letter-spacing: -0.01em;
@@ -95,7 +95,7 @@ const SHADOW_DOM_ENCAPSULATED_CSS = `
   .sc-subtext {
     margin: 2px 0 0 0;
     font-size: 12px;
-    color: #94a3b8;
+    color: #94b8be;
   }
   .sc-status-pill {
     display: inline-flex;
@@ -103,26 +103,25 @@ const SHADOW_DOM_ENCAPSULATED_CSS = `
     gap: 6px;
     padding: 5px 11px;
     border-radius: 9999px;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     letter-spacing: 0.02em;
   }
   .sc-status-enabled {
-    background: rgba(16, 185, 129, 0.16);
-    color: #34d399;
-    border: 1px solid rgba(16, 185, 129, 0.4);
+    background: rgba(20, 184, 166, 0.16);
+    color: #5eead4;
+    border: 1px solid #14b8a6;
   }
   .sc-status-pending {
-    background: rgba(245, 158, 11, 0.16);
-    color: #fbbf24;
-    border: 1px solid rgba(245, 158, 11, 0.4);
+    background: rgba(217, 119, 6, 0.16);
+    color: #fcd34d;
+    border: 1px solid #d97706;
   }
   .sc-status-dot {
     width: 7px;
     height: 7px;
-    border-radius: 50%;
+    border-radius: 9999px;
     background: currentColor;
-    box-shadow: 0 0 8px currentColor;
   }
   .sc-form-row {
     display: flex;
@@ -138,10 +137,10 @@ const SHADOW_DOM_ENCAPSULATED_CSS = `
   .sc-code-input {
     width: 100%;
     height: 44px;
-    border-radius: 12px;
-    border: 1px solid #334155;
-    background: #020617;
-    color: #34d399;
+    border-radius: 10px;
+    border: 1px solid #133c48;
+    background: #020c12;
+    color: #22d3ee;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-size: 14px;
     font-weight: 700;
@@ -150,8 +149,8 @@ const SHADOW_DOM_ENCAPSULATED_CSS = `
     transition: border-color 0.2s ease, box-shadow 0.2s ease;
   }
   .sc-code-input:focus {
-    border-color: #10b981;
-    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+    border-color: #14b8a6;
+    box-shadow: 0 2px 6px rgba(2, 12, 18, 0.14), 0 10px 22px -6px rgba(20, 184, 166, 0.34);
   }
   .sc-input-actions {
     position: absolute;
@@ -164,29 +163,29 @@ const SHADOW_DOM_ENCAPSULATED_CSS = `
   }
   .sc-char-count {
     font-family: ui-monospace, monospace;
-    font-size: 11px;
-    color: #64748b;
+    font-size: 12px;
+    color: #94b8be;
   }
   .sc-auto-btn {
-    border: 1px solid rgba(16, 185, 129, 0.35);
-    background: rgba(16, 185, 129, 0.12);
-    color: #34d399;
-    font-size: 11px;
+    border: 1px solid #133c48;
+    background: #0b2630;
+    color: #22d3ee;
+    font-size: 12px;
     font-weight: 700;
     padding: 3px 8px;
-    border-radius: 8px;
+    border-radius: 6px;
     cursor: pointer;
   }
   .sc-auto-btn:hover {
-    background: rgba(16, 185, 129, 0.24);
+    background: #133c48;
   }
   .sc-save-button {
     height: 44px;
     padding: 0 22px;
-    border-radius: 12px;
+    border-radius: 10px;
     border: none;
-    background: linear-gradient(90deg, #10b981 0%, #06b6d4 100%);
-    color: #020617;
+    background: linear-gradient(90deg, #14b8a6 0%, #22d3ee 100%);
+    color: #020c12;
     font-size: 13px;
     font-weight: 800;
     cursor: pointer;
@@ -207,9 +206,9 @@ const SHADOW_DOM_ENCAPSULATED_CSS = `
   .sc-spinner {
     width: 14px;
     height: 14px;
-    border: 2px solid rgba(2, 6, 23, 0.25);
-    border-top-color: #020617;
-    border-radius: 50%;
+    border: 2px solid rgba(2, 12, 18, 0.25);
+    border-top-color: #020c12;
+    border-radius: 9999px;
     animation: scSpin 0.65s linear infinite;
   }
   @keyframes scSpin {
@@ -223,32 +222,32 @@ const SHADOW_DOM_ENCAPSULATED_CSS = `
     font-weight: 600;
   }
   .sc-alert-success {
-    background: rgba(16, 185, 129, 0.14);
-    border: 1px solid rgba(16, 185, 129, 0.4);
-    color: #6ee7b7;
+    background: rgba(5, 150, 105, 0.14);
+    border: 1px solid #059669;
+    color: #99f6e4;
   }
   .sc-alert-error {
-    background: rgba(244, 63, 94, 0.14);
-    border: 1px solid rgba(244, 63, 94, 0.4);
-    color: #fda4af;
+    background: rgba(225, 29, 72, 0.14);
+    border: 1px solid #e11d48;
+    color: #ecfeff;
   }
   .sc-meta-bar {
     margin-top: 12px;
     padding-top: 10px;
-    border-top: 1px solid rgba(51, 65, 85, 0.55);
+    border-top: 1px solid #133c48;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
     flex-wrap: wrap;
-    font-size: 11px;
-    color: #64748b;
+    font-size: 12px;
+    color: #94b8be;
   }
   .sc-jwt-tag {
     font-family: ui-monospace, monospace;
-    color: #38bdf8;
-    background: rgba(56, 189, 248, 0.1);
-    border: 1px solid rgba(56, 189, 248, 0.25);
+    color: #22d3ee;
+    background: #0b2630;
+    border: 1px solid #133c48;
     padding: 2px 7px;
     border-radius: 6px;
   }

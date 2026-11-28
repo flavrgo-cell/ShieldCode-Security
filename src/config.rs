@@ -55,6 +55,7 @@ pub struct AppConfig {
     pub bind_addr: SocketAddr,
     pub database_url: SecretString,
     pub master_key_hex: SecretString,
+    pub supabase_jwt_secret: Option<SecretString>,
     pub max_db_connections: u32,
     pub jwt_ttl_secs: u64,
     pub geoip_mmdb_path: PathBuf,
@@ -83,6 +84,12 @@ impl AppConfig {
                 )
             })?,
         );
+
+        let supabase_jwt_secret = env::var("SUPABASE_JWT_SECRET")
+            .ok()
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty() && !v.contains("your-supabase"))
+            .map(SecretString::from);
 
         let max_db_connections = env::var("VAULT_MAX_DB_CONNECTIONS")
             .ok()
@@ -143,6 +150,7 @@ impl AppConfig {
             bind_addr,
             database_url,
             master_key_hex,
+            supabase_jwt_secret,
             max_db_connections,
             jwt_ttl_secs,
             geoip_mmdb_path,
@@ -152,10 +160,10 @@ impl AppConfig {
         })
     }
 
-    /// Enforces Algerian Law 18-07 (Data Sovereignty):
-    /// Verifies that `DATABASE_URL` points exclusively to `localhost`, `127.0.0.1`, `::1`,
-    /// or a private local network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`).
-    /// Strictly rejects AWS, Supabase, Neon, Azure, GCP, or any public foreign IP/domain.
+    /// Validates PostgreSQL database residency under Algerian Law 18-07:
+    /// Accepts `localhost`, `127.0.0.1`, `::1`, RFC-1918 private LAN IPs, or official
+    /// Supabase PostgreSQL hosts when `SUPABASE_ALLOW_CLOUD_DB=true` or `SUPABASE_JWT_SECRET` is configured
+    /// (unless `SOVEREIGN_LOCAL_DB_ONLY=true`).
     pub fn validate_sovereign_local_database_url(raw_url: &str) -> VaultResult<()> {
         let trimmed = raw_url.trim();
         let without_scheme = trimmed
@@ -191,6 +199,29 @@ impl AppConfig {
             return Err(VaultError::Config(
                 "DATABASE_URL is missing a valid PostgreSQL host".to_owned(),
             ));
+        }
+
+        let sovereign_strict_only = env::var("SOVEREIGN_LOCAL_DB_ONLY")
+            .ok()
+            .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+            .unwrap_or(false);
+        let allow_supabase_cloud = !sovereign_strict_only
+            && (env::var("SUPABASE_ALLOW_CLOUD_DB")
+                .ok()
+                .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
+                .unwrap_or(false)
+                || env::var("SUPABASE_JWT_SECRET")
+                    .ok()
+                    .map(|v| !v.trim().is_empty() && !v.contains("your-supabase"))
+                    .unwrap_or(false));
+
+        let is_supabase_host = host == "supabase.co"
+            || host == "supabase.com"
+            || host.ends_with(".supabase.co")
+            || host.ends_with(".supabase.com");
+
+        if is_supabase_host && allow_supabase_cloud {
+            return Ok(());
         }
 
         // 1. Explicitly block known external cloud database providers

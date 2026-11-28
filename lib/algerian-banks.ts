@@ -1,4 +1,5 @@
 import type { Provider } from "@/lib/types";
+import { toAsciiDigits } from "@/lib/edahabia";
 
 export interface AlgerianInstitutionDto {
   id: string;
@@ -295,8 +296,22 @@ export const ALGERIAN_INSTITUTIONS: AlgerianInstitutionDto[] = [
   },
 ];
 
+/** Normalizes RIB/RIP digits, converting Arabic-Indic & Persian numerals (٠-٩, ۰-۹) to ASCII. */
 export function normalizeRibDigits(raw: string): string {
-  return String(raw || "").replace(/\D/g, "");
+  return toAsciiDigits(raw).replace(/\D/g, "");
+}
+
+/**
+ * Normalizes multilingual search queries across Latin, Arabic, and Persian scripts
+ * while preserving Zero-Width Non-Joiner (U+200C) and unifying Yeh/Kaf/Alef/numeral variants.
+ */
+export function normalizeArabicSearchText(raw: string): string {
+  return toAsciiDigits(raw)
+    .replace(/[\u064A\u06CC\u0649]/g, "\u064A")
+    .replace(/[\u0643\u06A9]/g, "\u0643")
+    .replace(/[\u0622\u0623\u0625]/g, "\u0627")
+    .trim()
+    .toLowerCase();
 }
 
 export function maskRibOrRip(ribOrRip: string | null | undefined): string | null {
