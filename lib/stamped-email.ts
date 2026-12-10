@@ -82,9 +82,54 @@ function escapeHtml(raw: string): string {
 }
 
 export function getEmailGatewayStatus(): EmailGatewayStatus {
+  const preferred = process.env.EMAIL_PROVIDER?.trim().toLowerCase();
+
+  const resendKey = process.env.RESEND_API_KEY?.trim();
+  const hasResend = !isPlaceholder(resendKey) && Boolean(resendKey?.startsWith("re_"));
+  const resendFrom =
+    !isPlaceholder(process.env.RESEND_FROM_EMAIL) && process.env.RESEND_FROM_EMAIL?.trim()
+      ? process.env.RESEND_FROM_EMAIL.trim()
+      : "onboarding@resend.dev";
+
   const gmailUser = process.env.GMAIL_USER?.trim();
-  const gmailPass = process.env.GMAIL_APP_PASSWORD?.trim();
-  if (!isPlaceholder(gmailUser) && !isPlaceholder(gmailPass)) {
+  const gmailPassRaw = process.env.GMAIL_APP_PASSWORD?.trim();
+  const gmailPassClean = gmailPassRaw?.replace(/\s+/g, "") ?? "";
+  const hasGmail =
+    !isPlaceholder(gmailUser) &&
+    !isPlaceholder(gmailPassRaw) &&
+    /^[a-zA-Z]{16}$/.test(gmailPassClean);
+
+  if (preferred === "resend" && hasResend) {
+    return {
+      configured: true,
+      provider: "resend",
+      senderMasked: resendFrom,
+      missingHintAr: "",
+      missingHintEn: "",
+    };
+  }
+
+  if (preferred === "gmail" && hasGmail) {
+    return {
+      configured: true,
+      provider: "gmail_smtp",
+      senderMasked: maskEmailAddress(gmailUser!),
+      missingHintAr: "",
+      missingHintEn: "",
+    };
+  }
+
+  if (hasResend) {
+    return {
+      configured: true,
+      provider: "resend",
+      senderMasked: resendFrom,
+      missingHintAr: "",
+      missingHintEn: "",
+    };
+  }
+
+  if (hasGmail) {
     return {
       configured: true,
       provider: "gmail_smtp",
@@ -107,26 +152,14 @@ export function getEmailGatewayStatus(): EmailGatewayStatus {
     };
   }
 
-  const resendKey = process.env.RESEND_API_KEY?.trim();
-  if (!isPlaceholder(resendKey) && resendKey?.startsWith("re_")) {
-    const fromRaw = process.env.RESEND_FROM_EMAIL?.trim() || "onboarding@resend.dev";
-    return {
-      configured: true,
-      provider: "resend",
-      senderMasked: fromRaw,
-      missingHintAr: "",
-      missingHintEn: "",
-    };
-  }
-
   return {
     configured: false,
     provider: "cloud_test_smtp",
-    senderMasked: "cloud-inbox@ethereal.email",
+    senderMasked: null,
     missingHintAr:
-      "يعمل حالياً عبر البريد السحابي التجريبي الفوري (Ethereal SMTP) — ولإرسال الرسائل إلى صندوق Gmail الحقيقي الخاص بك، أدخل بريدك وكلمة مرور التطبيقات من زر الإعداد السريع أدناه.",
+      "لم يتم ربط مزوّد إرسال بريد بعد — اختر Resend (بمفتاح واحد re_...) أو Gmail SMTP من الخطوة 1.",
     missingHintEn:
-      "Currently using instant Cloud Test Inbox (Ethereal SMTP) — connect Gmail or Resend below to deliver straight to real personal inboxes.",
+      "No real email provider connected yet — choose Resend (single re_... key) or Gmail SMTP in Step 1.",
   };
 }
 
@@ -365,6 +398,8 @@ export async function sendStampedEmail(
       };
 
       if (!res.ok) {
+        const msg = data.message || res.statusText || "Rejected";
+        const isTestingRestriction = /only send testing emails to your own email/i.test(msg);
         return {
           ok: false,
           provider: "resend",
@@ -372,8 +407,12 @@ export async function sendStampedEmail(
           previewUrl: null,
           to: cleanTo,
           errorCode: "RESEND_REJECTED",
-          messageAr: `رفضت Resend الإرسال: ${data.message || res.statusText} (نصيحة: استخدم إعداد Gmail السريع بالأسفل للإرسال لأي بريد بدون دومين).`,
-          messageEn: `Resend rejected delivery: ${data.message || res.statusText} (Tip: use Quick Gmail Setup below to send to any address).`,
+          messageAr: isTestingRestriction
+            ? "في الخطة المجانية لـ Resend (بدون دومين موثّق) يسمح بالإرسال فقط إلى نفس الإيميل المسجّل به حسابك في Resend. استخدم نفس إيميل حسابك في Resend كمستلم."
+            : `رفضت Resend الإرسال: ${msg}`,
+          messageEn: isTestingRestriction
+            ? "Resend free tier (onboarding@resend.dev) can only send to the email address that owns your Resend account. Use that same email as the recipient."
+            : `Resend rejected delivery: ${msg}`,
         };
       }
 
@@ -424,15 +463,20 @@ export async function sendStampedEmail(
     };
   } catch (err) {
     const raw = err instanceof Error ? err.message : "Email transport error";
+    const isBadCreds = /535|BadCredentials|Invalid login|Username and Password not accepted/i.test(raw);
     return {
       ok: false,
       provider: gateway.provider,
       messageId: null,
       previewUrl: null,
       to: cleanTo,
-      errorCode: "EMAIL_TRANSPORT_FAILED",
-      messageAr: `تعذر إرسال البريد الإلكتروني (${raw}). تحقق من الاتصال أو كلمة مرور التطبيقات.`,
-      messageEn: `Email delivery failed (${raw}). Verify your internet connection or App Password.`,
+      errorCode: isBadCreds ? "GMAIL_BAD_CREDENTIALS" : "EMAIL_TRANSPORT_FAILED",
+      messageAr: isBadCreds
+        ? "رفض خادم Gmail بيانات الدخول (535). تأكد من استخدام «كلمة مرور التطبيقات» المكونة من 16 حرفاً إنجليزياً من Google App Passwords وليس كلمة مرور حسابك العادية."
+        : "تعذر الاتصال بخادم البريد الإلكتروني. تحقق من اتصال الإنترنت أو إعدادات البريد.",
+      messageEn: isBadCreds
+        ? "Gmail rejected login (535). Use a 16-letter Google App Password from myaccount.google.com/apppasswords, not your regular password."
+        : "Email delivery failed. Verify your internet connection or SMTP credentials.",
     };
   }
 }

@@ -1,19 +1,16 @@
+import { headers } from "next/headers";
+import { isLocalBiometricDemo } from "@/lib/biometrics/demo-mode";
 import { PrivateRoute } from "@/components/auth/private-route";
 import { SaasGlassShell } from "@/components/saas-glass-shell";
 import { BiometricStoreView } from "@/components/biometric-store-view";
 
 export const metadata = {
   title: "ShieldCode DZ • Biometric Store & Checkout",
-  description:
-    "Test live Edahabia and CIB e-commerce checkout protected by biometric selfie verification.",
+  description: "Test checkout verification with live face matching before a one-time email code.",
 };
 
-export default function StorePage() {
-  return (
-    <PrivateRoute>
-      <SaasGlassShell>
-        <BiometricStoreView />
-      </SaasGlassShell>
-    </PrivateRoute>
-  );
+export default async function StorePage() {
+  const localDemo = isLocalBiometricDemo((await headers()).get("host"));
+  const page = <SaasGlassShell><BiometricStoreView /></SaasGlassShell>;
+  return localDemo ? page : <PrivateRoute>{page}</PrivateRoute>;
 }

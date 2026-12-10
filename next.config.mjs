@@ -30,6 +30,7 @@ const nextConfig = {
   poweredByHeader: false,
   compress: true,
   reactStrictMode: true,
+  allowedDevOrigins: ['192.168.*', '127.0.0.1', 'localhost'],
   images: {
     unoptimized: true,
   },

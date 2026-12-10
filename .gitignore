@@ -42,3 +42,6 @@ next-env.d.ts
 .vscode/
 _bmad/
 _bmad-output/
+
+# Local-only Face API demo assets (see docs/biometric-checkout.md)
+/public/biometric-demo/

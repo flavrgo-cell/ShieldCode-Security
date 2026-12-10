@@ -244,7 +244,7 @@ export function SaasGlassShell({ children, showTopbar = true }: SaasGlassShellPr
 
   return (
     <LazyMotion features={domAnimation}>
-      <div dir={dir} className="relative min-h-screen flex bg-background text-foreground">
+      <div dir={dir} className="relative min-h-screen w-full max-w-full overflow-x-clip flex bg-background text-foreground">
         <Toaster position="top-right" richColors />
 
         {/* Layer 0: GPU-Composited Ambient Mesh (60fps, transform-only) */}
@@ -359,7 +359,7 @@ export function SaasGlassShell({ children, showTopbar = true }: SaasGlassShellPr
         </aside>
 
         {/* Main Workspace Column */}
-        <div className="min-w-0 flex-1 flex flex-col">
+        <div className="min-w-0 max-w-full flex-1 flex flex-col overflow-x-clip">
           {showTopbar && (
             <header className="glass-workspace-bar sticky top-0 z-20 border-b border-border/60 dark:border-white/10">
               <div className="flex h-14 items-center justify-between gap-3 px-4 lg:px-6">
@@ -371,6 +371,7 @@ export function SaasGlassShell({ children, showTopbar = true }: SaasGlassShellPr
                         type="button"
                         variant="ghost"
                         size="icon"
+                        suppressHydrationWarning
                         className="lg:hidden size-9"
                         aria-label={t.mobileMenuAria}
                       >
@@ -378,8 +379,9 @@ export function SaasGlassShell({ children, showTopbar = true }: SaasGlassShellPr
                       </Button>
                     </SheetTrigger>
                     <SheetContent
+                      dir={dir}
                       side={dir === "rtl" ? "right" : "left"}
-                      className="glass-sidebar w-[275px] p-4 border-border/70 dark:border-white/10 overflow-y-auto"
+                      className="w-[280px] max-w-[85vw] bg-background/98 backdrop-blur-xl p-4 border-border/70 dark:border-white/10 overflow-y-auto"
                     >
                       <SheetHeader className="pb-4 border-b border-border/60 dark:border-white/10">
                         <SheetTitle className="flex items-center gap-2.5 text-start">

@@ -81,7 +81,7 @@ const COPY = {
   },
 } as const;
 
-export function GoogleSafeBrowsingScanner() {
+export function GoogleSafeBrowsingScanner({ embedded = false }: { embedded?: boolean }) {
   const { locale, dir } = useI18n();
   const isAr = locale === "ar";
   const t = COPY[locale];
@@ -166,9 +166,8 @@ export function GoogleSafeBrowsingScanner() {
     }
   };
 
-  return (
-    <section dir={dir} className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-2">
-      <div className="glass-panel rounded-3xl p-6 sm:p-8 flex flex-col gap-5">
+  const card = (
+      <div dir={dir} className="glass-panel rounded-3xl p-5 sm:p-7 flex flex-col gap-5">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border/70 dark:border-white/10 pb-5">
           <div className="flex items-start gap-3.5 max-w-2xl">
             <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/15 border border-primary/30 text-primary dark:text-secondary-aqua">
@@ -354,6 +353,11 @@ export function GoogleSafeBrowsingScanner() {
           )}
         </div>
       </div>
+  );
+  if (embedded) return card;
+  return (
+    <section dir={dir} className="max-w-5xl mx-auto px-4 sm:px-6 pt-6 pb-2">
+      {card}
     </section>
   );
 }

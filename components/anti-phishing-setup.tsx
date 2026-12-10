@@ -89,7 +89,11 @@ const SCENARIO_OPTIONS: readonly ScenarioOption[] = [
 
 const SAMPLE_CODES = ["Algeria34", "Safe77", "Atlas99", "Baridi88", "Dinar55"] as const;
 
-export const AntiPhishingSetup = React.memo(function AntiPhishingSetup() {
+export const AntiPhishingSetup = React.memo(function AntiPhishingSetup({
+  embedded = false,
+}: {
+  embedded?: boolean;
+}) {
   const { locale } = useI18n();
   const [code, setCode] = useState("Bachir34");
   const [category, setCategory] = useState<PhoneTxCategory>("edahabia");
@@ -135,10 +139,8 @@ export const AntiPhishingSetup = React.memo(function AntiPhishingSetup() {
     setPulseKey((k) => k + 1);
   };
 
-  return (
-    <section className="w-full py-10 px-4 sm:px-6 text-[#0b1e23] dark:text-[#ecfeff]">
-      <div className="mx-auto max-w-4xl">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
+  const content = (
+    <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
           {/* 1. Control Panel */}
           <div className="md:col-span-6 rounded-3xl border border-[#cbe8e5] dark:border-[#133c48] bg-white/95 dark:bg-[#061820]/95 p-6 shadow-retina-card space-y-5">
             <div className="flex items-start justify-between gap-3">
@@ -345,7 +347,19 @@ export const AntiPhishingSetup = React.memo(function AntiPhishingSetup() {
             </div>
           </div>
         </div>
+  );
+
+  if (embedded) {
+    return (
+      <div className="glass-panel rounded-3xl p-5 sm:p-7 text-[#0b1e23] dark:text-[#ecfeff]">
+        {content}
       </div>
+    );
+  }
+
+  return (
+    <section className="w-full py-10 px-4 sm:px-6 text-[#0b1e23] dark:text-[#ecfeff]">
+      <div className="mx-auto max-w-4xl">{content}</div>
     </section>
   );
 });

@@ -10,12 +10,12 @@ import {
   AlertTriangle,
   ExternalLink,
   KeyRound,
+  Zap,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useI18n } from "@/lib/i18n";
 import { normalizeAndValidateDzPhone } from "@/lib/edahabia";
 
@@ -50,112 +50,141 @@ interface EmailOutcome {
 
 const COPY = {
   ar: {
-    heading: "مركز الإرسال الحقيقي المختوم (البريد الإلكتروني + رسائل الهاتف)",
+    heading: "بوابة إرسال رموز الـ OTP الحقيقية",
     subtitle:
-      "أرسل رسائل بريد إلكتروني مختومة بكود التصيد فوراً (تعمل جاهزة عبر السحابة أو مباشرة إلى Gmail الخاص بك دون فتح ملفات الكود).",
-    recheckBtn: "فحص القنوات",
-    tabEmail: "البريد الإلكتروني الحقيقي (Email)",
-    tabSms: "رسائل الهاتف (Twilio +213)",
-    emailLive: "بريد شخصي مفعّل",
-    emailCloudReady: "بريد سحابي جاهز فوراً",
+      "اختر مزوّداً واحداً فقط (Resend أو Gmail) وفعّله في الخطوة 1، ثم اختبر وصول الرسالة في الخطوة 2 — بعدها سيصل كل رمز OTP في المتجر مباشرة إلى بريدك الحقيقي.",
+    recheckBtn: "تحديث",
+    channelEmail: "البريد الإلكتروني (OTP)",
+    channelSms: "رسائل الهاتف (Twilio SMS)",
+    emailLiveResend: "Resend مفعّل وجاهز",
+    emailLiveGmail: "Gmail SMTP مفعّل وجاهز",
+    emailLiveOther: "البريد الحقيقي مفعّل",
+    emailPending: "غير مربوط بعد",
     smsLive: "Twilio متصل",
-    awaitingKeys: "إعداد سريع متاح",
-    phraseLabel: "ختم الأمان الشخصي المضمّن في الرسالة",
-    phrasePlaceholder: "Bachir34",
-    emailInputLabel: "البريد الإلكتروني للمستلم",
+    smsPending: "SMS غير مربوط",
+    step1Title: "الخطوة 1: اختر مزوّد الإرسال وفعّله (اختر واحداً فقط)",
+    connectedNow: "المزوّد النشط حالياً:",
+    resendTabTitle: "Resend API",
+    resendTabSub: "مفتاح واحد فقط (re_...) — الأسهل",
+    gmailTabTitle: "Gmail SMTP",
+    gmailTabSub: "بريد Gmail + App Password (16 حرفاً)",
+    resendKeyLabel: "مفتاح Resend API",
+    resendGetLink: "إنشاء مفتاح من resend.com",
+    resendHint:
+      "ملاحظة مهمة: في الخطة المجانية لـ Resend (بدون دومين خاص) تصل الرسائل مباشرة إلى نفس الإيميل الذي فتحت به حسابك في Resend.",
+    resendSaveBtn: "حفظ وتفعيل Resend الآن",
+    gmailUserLabel: "بريد Gmail المرسل",
+    gmailPassLabel: "كلمة مرور التطبيقات (16 حرفاً إنجليزياً فقط)",
+    gmailGetLink: "استخراج App Password من Google",
+    gmailHint:
+      "تتطلب تفعيل التحقق بخطوتين في Google — وهي رمز مكوّن من 16 حرفاً إنجليزياً وليست كلمة مرور حسابك العادية.",
+    gmailSaveBtn: "حفظ وتفعيل Gmail الآن",
+    savingConfigBtn: "جارٍ التحقق والحفظ...",
+    step2Title: "الخطوة 2: اختبر وصول إيميل OTP حقيقي الآن",
+    step2NeedConfig: "أكمل الخطوة 1 أولاً لتفعيل اختبار الإرسال الحقيقي.",
+    step2ReadyDesc:
+      "أدخل بريدك المستلم واضغط إرسال للتأكد أن البريد المختوم يصل فعلاً إلى صندوق الوارد خلال ثانيتين.",
+    emailInputLabel: "البريد الإلكتروني المستلم",
     emailPlaceholder: "yourname@gmail.com",
-    sendEmailBtn: "إرسال إيميل مختوم عبر الإنترنت الآن",
-    sendingEmailBtn: "جارٍ إرسال البريد المختوم...",
-    openCloudInboxBtn: "فتح الرسالة المرسلة في صندوق البريد السحابي",
-    instantMailtoBtn: "أو فتح الرسالة جاهزة في تطبيق البريد بجهازك",
+    phraseLabel: "عبارة الختم السري (Anti-Phishing)",
+    phrasePlaceholder: "ShieldDZ",
+    sendEmailBtn: "إرسال إيميل اختبار مختوم الآن",
+    sendingEmailBtn: "جارٍ الإرسال...",
     msgIdLabel: "معرّف الرسالة:",
-    inlineEmailTitle: "ربط Gmail (أو Resend) مباشرة من هنا بدون فتح .env.local",
-    inlineEmailDesc:
-      "أدخل بريدك وكلمة مرور التطبيقات (16 حرفاً) ليتم حفظها وتفعيل الإرسال المباشر إلى بريدك الحقيقي فوراً:",
-    gmailUserLabel: "بريدك Gmail المرسل",
-    gmailPassLabel: "كلمة مرور التطبيقات (Google App Password)",
-    getAppPassLink: "استخراج App Password من Google",
-    resendKeyLabel: "أو مفتاح Resend API (اختياري)",
-    saveConfigBtn: "حفظ وتفعيل الإرسال المباشر فوراً",
-    savingConfigBtn: "جارٍ الحفظ والتفعيل...",
-    phoneLabel: "رقم هاتف المستلم (+213)",
-    phonePlaceholder: "0550123456 أو +213550123456",
-    sendSmsBtn: "إرسال رسالة SMS حقيقية لهاتفي عبر Twilio",
-    sendingSmsBtn: "جارٍ الإرسال عبر Twilio...",
-    inlineSmsTitle: "ربط مفاتيح Twilio مباشرة من المتصفح",
-    inlineSmsDesc:
-      "الصق مفاتيحك من console.twilio.com هنا لتفعيل الإرسال الفوري للهواتف الجزائرية (+213):",
-    sidInputLabel: "Account SID (يبدأ بـ AC)",
+    phoneLabel: "رقم الهاتف الجزائري (+213)",
+    phonePlaceholder: "0550123456",
+    sendSmsBtn: "إرسال رسالة SMS عبر Twilio",
+    sendingSmsBtn: "جارٍ الإرسال...",
+    inlineSmsTitle: "ربط مفاتيح Twilio SMS",
+    inlineSmsDesc: "الصق بيانات حسابك من console.twilio.com لتفعيل إرسال رسائل SMS:",
+    sidInputLabel: "Account SID",
     tokenInputLabel: "Auth Token",
-    fromInputLabel: "رقم الإرسال Twilio From Number",
-    sidLabel: "معرّف الرسالة في Twilio:",
+    fromInputLabel: "رقم الإرسال (From)",
+    sidLabel: "معرّف Twilio:",
   },
   en: {
-    heading: "Live Stamped Dispatch Center (Email + Twilio SMS)",
+    heading: "Real OTP Email Delivery Gateway",
     subtitle:
-      "Send real anti-phishing stamped emails right away (works out-of-the-box via Cloud SMTP, or connect your Gmail right here with zero manual file edits).",
-    recheckBtn: "Check Channels",
-    tabEmail: "Real Stamped Email",
-    tabSms: "Twilio SMS (+213)",
-    emailLive: "Direct Email Active",
-    emailCloudReady: "Cloud SMTP Ready",
+      "Pick ONE email provider (Resend or Gmail) in Step 1, then send a live test email in Step 2 — all checkout OTPs will then arrive straight in your real inbox.",
+    recheckBtn: "Refresh",
+    channelEmail: "Email (OTP)",
+    channelSms: "SMS (Twilio +213)",
+    emailLiveResend: "Resend Active",
+    emailLiveGmail: "Gmail SMTP Active",
+    emailLiveOther: "Real Email Active",
+    emailPending: "Not Connected Yet",
     smsLive: "Twilio Connected",
-    awaitingKeys: "Quick Setup Available",
-    phraseLabel: "Personal Anti-Phishing Stamp to Embed",
-    phrasePlaceholder: "Bachir34",
-    emailInputLabel: "Recipient Email Address",
-    emailPlaceholder: "yourname@gmail.com",
-    sendEmailBtn: "Send Stamped Email Over Internet Now",
-    sendingEmailBtn: "Sending Stamped Email...",
-    openCloudInboxBtn: "Open Delivered Email in Live Cloud Inbox",
-    instantMailtoBtn: "Or Open Pre-Stamped Email in Device Mail App",
-    msgIdLabel: "Message ID:",
-    inlineEmailTitle: "Connect Gmail (or Resend) Directly Here — No File Edits",
-    inlineEmailDesc:
-      "Enter your Gmail and 16-char App Password below to save and activate direct inbox delivery immediately:",
+    smsPending: "SMS Not Connected",
+    step1Title: "Step 1: Choose & Activate ONE Email Provider",
+    connectedNow: "Active provider:",
+    resendTabTitle: "Resend API",
+    resendTabSub: "Single key (re_...) — Easiest",
+    gmailTabTitle: "Gmail SMTP",
+    gmailTabSub: "Gmail + 16-letter App Password",
+    resendKeyLabel: "Resend API Key",
+    resendGetLink: "Get key from resend.com",
+    resendHint:
+      "Note: On Resend's free tier (onboarding@resend.dev), emails deliver directly to the email address that owns your Resend account.",
+    resendSaveBtn: "Save & Activate Resend",
     gmailUserLabel: "Sender Gmail Address",
-    gmailPassLabel: "16-Char Google App Password",
-    getAppPassLink: "Get Google App Password",
-    resendKeyLabel: "Or Resend API Key (optional)",
-    saveConfigBtn: "Save & Activate Direct Delivery",
-    savingConfigBtn: "Saving & Activating...",
-    phoneLabel: "Recipient Mobile (+213)",
-    phonePlaceholder: "0550123456 or +213550123456",
-    sendSmsBtn: "Send Real SMS to My Phone via Twilio",
-    sendingSmsBtn: "Dispatching via Twilio...",
-    inlineSmsTitle: "Connect Twilio Credentials Directly Here",
-    inlineSmsDesc:
-      "Paste your keys from console.twilio.com to activate real +213 SMS delivery immediately:",
-    sidInputLabel: "Account SID (starts with AC)",
+    gmailPassLabel: "Google App Password (16 English letters)",
+    gmailGetLink: "Get Google App Password",
+    gmailHint:
+      "Requires 2-Step Verification on Google — this is a 16-letter App Password, not your regular Gmail login password.",
+    gmailSaveBtn: "Save & Activate Gmail",
+    savingConfigBtn: "Verifying & Saving...",
+    step2Title: "Step 2: Send a Live Test OTP Email Now",
+    step2NeedConfig: "Complete Step 1 first to enable live email testing.",
+    step2ReadyDesc:
+      "Enter your email and click send to confirm stamped emails arrive in your inbox within seconds.",
+    emailInputLabel: "Recipient Email",
+    emailPlaceholder: "yourname@gmail.com",
+    phraseLabel: "Anti-Phishing Stamp",
+    phrasePlaceholder: "ShieldDZ",
+    sendEmailBtn: "Send Stamped Test Email Now",
+    sendingEmailBtn: "Sending...",
+    msgIdLabel: "Message ID:",
+    phoneLabel: "Algerian Mobile (+213)",
+    phonePlaceholder: "0550123456",
+    sendSmsBtn: "Send Live SMS via Twilio",
+    sendingSmsBtn: "Sending...",
+    inlineSmsTitle: "Connect Twilio Credentials",
+    inlineSmsDesc: "Paste your console.twilio.com credentials to enable live SMS:",
+    sidInputLabel: "Account SID",
     tokenInputLabel: "Auth Token",
-    fromInputLabel: "Twilio From Number (+1...)",
-    sidLabel: "Twilio Message SID:",
+    fromInputLabel: "Twilio From Number",
+    sidLabel: "Twilio SID:",
   },
 } as const;
 
-export function TwilioLiveTester() {
+export function TwilioLiveTester({
+  embedded = false,
+  onEmailStatusChange,
+}: {
+  embedded?: boolean;
+  onEmailStatusChange?: (configured: boolean, provider?: string, sender?: string | null) => void;
+}) {
   const { locale, dir } = useI18n();
   const isAr = locale === "ar";
   const t = COPY[locale];
 
+  const [channel, setChannel] = useState<"email" | "sms">("email");
+  const [providerMode, setProviderMode] = useState<"resend" | "gmail">("resend");
   const [smsStatus, setSmsStatus] = useState<TwilioStatusPayload | null>(null);
   const [emailStatus, setEmailStatus] = useState<EmailStatusPayload | null>(null);
   const [checking, setChecking] = useState(true);
 
-  const [secretPhrase, setSecretPhrase] = useState("Bachir34");
-
+  const [secretPhrase, setSecretPhrase] = useState("ShieldDZ");
   const [emailTo, setEmailTo] = useState("");
   const [sendingEmail, setSendingEmail] = useState(false);
   const [emailOutcome, setEmailOutcome] = useState<EmailOutcome | null>(null);
 
-  // Inline Email Config State
   const [gmailUser, setGmailUser] = useState("");
   const [gmailPass, setGmailPass] = useState("");
   const [resendKey, setResendKey] = useState("");
   const [savingEmailCfg, setSavingEmailCfg] = useState(false);
   const [emailCfgMsg, setEmailCfgMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  // SMS Send & Inline Twilio Config State
   const [phone, setPhone] = useState("");
   const [sendingSms, setSendingSms] = useState(false);
   const [smsOutcome, setSmsOutcome] = useState<SmsOutcome | null>(null);
@@ -176,35 +205,42 @@ export function TwilioLiveTester() {
         fetch("/api/v1/email/test", { cache: "no-store" }),
       ]);
       if (smsRes.ok) setSmsStatus((await smsRes.json()) as TwilioStatusPayload);
-      if (emailRes.ok) setEmailStatus((await emailRes.json()) as EmailStatusPayload);
+      if (emailRes.ok) {
+        const es = (await emailRes.json()) as EmailStatusPayload;
+        setEmailStatus(es);
+        if (es.configured) {
+          setProviderMode(es.provider === "gmail_smtp" ? "gmail" : "resend");
+        }
+        onEmailStatusChange?.(es.configured, es.provider, es.senderMasked);
+      }
     } catch {
-      // ignore transient network check error
+      // ignore transient network error
     } finally {
       setChecking(false);
     }
-  }, []);
+  }, [onEmailStatusChange]);
 
   useEffect(() => {
     void loadChannels();
   }, [loadChannels]);
 
-  const handleSaveEmailConfig = async (e: React.FormEvent) => {
+  const handleSaveResend = async (e: React.FormEvent) => {
     e.preventDefault();
     setEmailCfgMsg(null);
     setSavingEmailCfg(true);
     try {
-      const payload: Record<string, string> = {};
-      if (gmailUser.trim()) payload.GMAIL_USER = gmailUser.trim();
-      if (gmailPass.trim()) payload.GMAIL_APP_PASSWORD = gmailPass.trim();
-      if (resendKey.trim()) payload.RESEND_API_KEY = resendKey.trim();
-
       const res = await fetch("/api/v1/gateway/configure", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ RESEND_API_KEY: resendKey.trim() }),
       });
       const data = await res.json();
-      if (data.emailStatus) setEmailStatus(data.emailStatus);
+      if (data.emailStatus) {
+        const es = data.emailStatus as EmailStatusPayload;
+        setEmailStatus(es);
+        onEmailStatusChange?.(es.configured, es.provider, es.senderMasked);
+      }
+      if (data.ok) setResendKey("");
       setEmailCfgMsg({
         ok: Boolean(data.ok),
         text: isAr ? data.messageAr : data.messageEn,
@@ -212,7 +248,44 @@ export function TwilioLiveTester() {
     } catch {
       setEmailCfgMsg({
         ok: false,
-        text: isAr ? "تعذر حفظ الإعدادات." : "Could not save configuration.",
+        text: isAr ? "تعذر الاتصال بالخادم." : "Could not reach server.",
+      });
+    } finally {
+      setSavingEmailCfg(false);
+    }
+  };
+
+  const handleSaveGmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setEmailCfgMsg(null);
+    setSavingEmailCfg(true);
+    try {
+      const res = await fetch("/api/v1/gateway/configure", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          GMAIL_USER: gmailUser.trim(),
+          GMAIL_APP_PASSWORD: gmailPass.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (data.emailStatus) {
+        const es = data.emailStatus as EmailStatusPayload;
+        setEmailStatus(es);
+        onEmailStatusChange?.(es.configured, es.provider, es.senderMasked);
+      }
+      if (data.ok) {
+        if (gmailUser.trim() && !emailTo.trim()) setEmailTo(gmailUser.trim());
+        setGmailPass("");
+      }
+      setEmailCfgMsg({
+        ok: Boolean(data.ok),
+        text: isAr ? data.messageAr : data.messageEn,
+      });
+    } catch {
+      setEmailCfgMsg({
+        ok: false,
+        text: isAr ? "تعذر الاتصال بالخادم." : "Could not reach server.",
       });
     } finally {
       setSavingEmailCfg(false);
@@ -259,8 +332,8 @@ export function TwilioLiveTester() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          email: emailTo,
-          secretPhrase,
+          email: emailTo.trim(),
+          secretPhrase: secretPhrase.trim() || "ShieldDZ",
           locale,
         }),
       });
@@ -272,7 +345,7 @@ export function TwilioLiveTester() {
         messageId: null,
         provider: "error",
         messageAr: "تعذر الاتصال بالخادم لإرسال البريد الإلكتروني.",
-        messageEn: "Could not reach server to dispatch email.",
+        messageEn: "Could not reach server to send email.",
       });
     } finally {
       setSendingEmail(false);
@@ -287,11 +360,7 @@ export function TwilioLiveTester() {
       const res = await fetch("/api/v1/sms/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          phone,
-          secretPhrase,
-          locale,
-        }),
+        body: JSON.stringify({ phone, secretPhrase, locale }),
       });
       const data = (await res.json()) as SmsOutcome;
       setSmsOutcome(data);
@@ -307,210 +376,198 @@ export function TwilioLiveTester() {
     }
   };
 
-  const mailtoHref = `mailto:${encodeURIComponent(emailTo.trim())}?subject=${encodeURIComponent(
-    `[${secretPhrase.trim() || "Bachir34"}] ${
-      isAr
-        ? "إشعار أمان موثق من ShieldCode DZ"
-        : "ShieldCode DZ Verified Security Notice"
-    }`
-  )}&body=${encodeURIComponent(
-    isAr
-      ? `ختم الأمان الشخصي لمكافحة التصيد: [${
-          secretPhrase.trim() || "Bachir34"
-        }]\n\nهذه رسالة موثقة صادرة من منصة ShieldCode DZ. تحقق دائماً من وجود ختمك السري أعلاه قبل الضغط على أي رابط.`
-      : `Personal Anti-Phishing Security Stamp: [${
-          secretPhrase.trim() || "Bachir34"
-        }]\n\nThis is a verified notice from ShieldCode DZ. Always confirm your personal stamp above before clicking any link.`
-  )}`;
+  const emailBadgeText = emailStatus?.configured
+    ? emailStatus.provider === "resend"
+      ? t.emailLiveResend
+      : emailStatus.provider === "gmail_smtp"
+      ? t.emailLiveGmail
+      : t.emailLiveOther
+    : t.emailPending;
 
-  return (
-    <section dir={dir} className="max-w-6xl mx-auto px-4 sm:px-6 pt-8 pb-2">
-      <div className="glass-panel rounded-3xl p-6 sm:p-8 flex flex-col gap-6">
-        {/* Header & Live Channel Badges */}
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border/70 dark:border-white/10 pb-5">
-          <div className="flex items-start gap-3.5 max-w-2xl">
-            <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-primary/15 border border-primary/30 text-primary dark:text-secondary-aqua">
-              <Mail className="size-5" />
-            </div>
-            <div>
-              <h2 className="text-xl sm:text-2xl font-extrabold text-foreground">
-                {t.heading}
-              </h2>
-              <p className="mt-1 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                {t.subtitle}
-              </p>
-            </div>
+  const body = (
+    <div dir={dir} className="glass-panel rounded-3xl p-5 sm:p-7 flex flex-col gap-5">
+      {/* Header */}
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/70 dark:border-white/10 pb-4">
+        <div className="flex items-start gap-3 max-w-2xl">
+          <div className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-primary/15 border border-primary/25 text-primary dark:text-secondary-aqua">
+            <Mail className="size-5" />
           </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Badge className="bg-success/15 text-success border border-success/30">
-              <Mail className="size-3.5 me-1.5" />
-              {emailStatus?.configured
-                ? `${t.emailLive} (${emailStatus.provider})`
-                : t.emailCloudReady}
-            </Badge>
-
-            <Badge
-              variant={smsStatus?.configured ? "default" : "outline"}
-              className={
-                smsStatus?.configured
-                  ? "bg-success/15 text-success border border-success/30"
-                  : "border-primary/30 text-primary dark:text-secondary-aqua"
-              }
-            >
-              <Smartphone className="size-3.5 me-1.5" />
-              {smsStatus?.configured ? t.smsLive : `SMS: ${t.awaitingKeys}`}
-            </Badge>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={loadChannels}
-              disabled={checking}
-              className="gap-1.5 text-xs"
-            >
-              {checking ? <Spinner className="size-3.5" /> : <RefreshCw className="size-3.5" />}
-              <span>{t.recheckBtn}</span>
-            </Button>
+          <div>
+            <h2 className="text-lg sm:text-xl font-extrabold text-foreground">{t.heading}</h2>
+            <p className="mt-1 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+              {t.subtitle}
+            </p>
           </div>
         </div>
 
-        {/* Dual Channel Tabs */}
-        <Tabs defaultValue="email" className="w-full">
-          <TabsList className="mb-4">
-            <TabsTrigger value="email" className="gap-1.5">
-              <Mail className="size-4" />
-              <span>{t.tabEmail}</span>
-            </TabsTrigger>
-            <TabsTrigger value="sms" className="gap-1.5">
-              <Smartphone className="size-4" />
-              <span>{t.tabSms}</span>
-            </TabsTrigger>
-          </TabsList>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Badge
+            className={
+              emailStatus?.configured
+                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30"
+                : "bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30"
+            }
+          >
+            <Mail className="size-3.5 me-1.5" />
+            {emailBadgeText}
+          </Badge>
 
-          {/* TAB 1: REAL STAMPED EMAIL DISPATCH + INLINE GMAIL SETUP */}
-          <TabsContent value="email" className="mt-0">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              <form
-                onSubmit={handleSendEmail}
-                className="lg:col-span-7 flex flex-col gap-4 rounded-2xl border border-border/70 dark:border-white/10 bg-muted/25 dark:bg-white/[0.03] p-5"
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={loadChannels}
+            disabled={checking}
+            className="gap-1.5 text-xs h-8"
+          >
+            {checking ? <Spinner className="size-3.5" /> : <RefreshCw className="size-3.5" />}
+            <span>{t.recheckBtn}</span>
+          </Button>
+        </div>
+      </div>
+
+      {/* Sub-Switch: Email (Primary) vs SMS (Secondary) */}
+      <div className="inline-flex self-start rounded-xl border border-border bg-muted/40 p-1 gap-1">
+        <button
+          type="button"
+          onClick={() => setChannel("email")}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors ${
+            channel === "email"
+              ? "bg-background text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Mail className="size-3.5 text-primary" />
+          <span>{t.channelEmail}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setChannel("sms")}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-colors ${
+            channel === "sms"
+              ? "bg-background text-foreground shadow-sm"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Smartphone className="size-3.5 text-primary" />
+          <span>{t.channelSms}</span>
+        </button>
+      </div>
+
+      {/* EMAIL WORKSPACE: Crystal-Clear 2-Step Layout */}
+      {channel === "email" && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* STEP 1: Choose ONE Provider (Resend OR Gmail) */}
+          <div className="lg:col-span-6 rounded-2xl border border-border/70 dark:border-white/10 bg-muted/25 dark:bg-white/[0.03] p-4 sm:p-5 flex flex-col gap-4">
+            <div className="flex items-center gap-2">
+              <KeyRound className="size-4 text-primary shrink-0" />
+              <h3 className="text-sm font-extrabold text-foreground">{t.step1Title}</h3>
+            </div>
+
+            {emailStatus?.configured && (
+              <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-start gap-2">
+                <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
+                <span className="leading-relaxed break-words">
+                  {t.connectedNow}{" "}
+                  <bdi dir="ltr" className="font-mono">
+                    {emailStatus.provider === "resend" ? "Resend API" : "Gmail SMTP"}
+                    {emailStatus.senderMasked ? ` (${emailStatus.senderMasked})` : ""}
+                  </bdi>
+                </span>
+              </div>
+            )}
+
+            {/* Clean 2-Card Provider Picker */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setProviderMode("resend");
+                  setEmailCfgMsg(null);
+                }}
+                className={`rounded-xl border p-3 text-start transition-all ${
+                  providerMode === "resend"
+                    ? "border-primary bg-primary/10 ring-1 ring-primary"
+                    : "border-border bg-background/70 hover:bg-background"
+                }`}
               >
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="flex flex-col gap-1.5">
-                    <label htmlFor="live-email-to" className="text-xs font-bold text-foreground">
-                      {t.emailInputLabel}
-                    </label>
-                    <Input
-                      id="live-email-to"
-                      type="email"
-                      dir="ltr"
-                      required
-                      value={emailTo}
-                      onChange={(e) => setEmailTo(e.target.value)}
-                      placeholder={t.emailPlaceholder}
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-1.5">
-                    <label htmlFor="live-email-phrase" className="text-xs font-bold text-foreground">
-                      {t.phraseLabel}
-                    </label>
-                    <Input
-                      id="live-email-phrase"
-                      type="text"
-                      maxLength={24}
-                      required
-                      value={secretPhrase}
-                      onChange={(e) => setSecretPhrase(e.target.value)}
-                      placeholder={t.phrasePlaceholder}
-                    />
-                  </div>
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-foreground">
+                  <Zap className="size-3.5 text-primary shrink-0" />
+                  <span>{t.resendTabTitle}</span>
                 </div>
+                <p className="mt-1 text-[11px] text-muted-foreground leading-snug">
+                  {t.resendTabSub}
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setProviderMode("gmail");
+                  setEmailCfgMsg(null);
+                }}
+                className={`rounded-xl border p-3 text-start transition-all ${
+                  providerMode === "gmail"
+                    ? "border-primary bg-primary/10 ring-1 ring-primary"
+                    : "border-border bg-background/70 hover:bg-background"
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-foreground">
+                  <Mail className="size-3.5 text-primary shrink-0" />
+                  <span>{t.gmailTabTitle}</span>
+                </div>
+                <p className="mt-1 text-[11px] text-muted-foreground leading-snug">
+                  {t.gmailTabSub}
+                </p>
+              </button>
+            </div>
+
+            {/* Option A: RESEND ONLY (1 Field!) */}
+            {providerMode === "resend" && (
+              <form onSubmit={handleSaveResend} className="flex flex-col gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="cfg-resend-key" className="text-xs font-bold text-foreground">
+                      {t.resendKeyLabel}
+                    </label>
+                    <a
+                      href="https://resend.com/api-keys"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs font-bold text-primary hover:underline inline-flex items-center gap-1"
+                    >
+                      <span>{t.resendGetLink}</span>
+                      <ExternalLink className="size-3" />
+                    </a>
+                  </div>
+                  <Input
+                    id="cfg-resend-key"
+                    type="password"
+                    dir="ltr"
+                    required
+                    value={resendKey}
+                    onChange={(e) => setResendKey(e.target.value)}
+                    placeholder="re_xxxxxxxxxxxxxxxxxxxxxxxxx"
+                    className="font-mono h-11"
+                  />
+                </div>
+
+                <p className="text-[11px] text-muted-foreground leading-relaxed">{t.resendHint}</p>
 
                 <Button
                   type="submit"
-                  disabled={sendingEmail || !emailTo.includes("@")}
-                  className="min-h-[46px] w-full bg-primary text-primary-foreground hover:bg-primary/90 gap-2"
+                  disabled={savingEmailCfg || !resendKey.trim()}
+                  className="min-h-11 w-full bg-primary text-primary-foreground hover:bg-primary/90 font-bold"
                 >
-                  {sendingEmail ? <Spinner className="size-4" /> : <Send className="size-4" />}
-                  <span>{sendingEmail ? t.sendingEmailBtn : t.sendEmailBtn}</span>
+                  {savingEmailCfg ? t.savingConfigBtn : t.resendSaveBtn}
                 </Button>
-
-                <Button
-                  asChild
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="w-full gap-1.5 text-xs"
-                >
-                  <a href={mailtoHref}>
-                    <ExternalLink className="size-3.5" />
-                    <span>{t.instantMailtoBtn}</span>
-                  </a>
-                </Button>
-
-                {emailOutcome && (
-                  <div
-                    className={`rounded-xl border p-4 text-xs font-bold flex flex-col gap-2.5 ${
-                      emailOutcome.ok
-                        ? "border-success/40 bg-success/10 text-success"
-                        : "border-destructive/40 bg-destructive/10 text-destructive"
-                    }`}
-                  >
-                    <div className="flex items-start gap-2">
-                      {emailOutcome.ok ? (
-                        <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
-                      ) : (
-                        <AlertTriangle className="size-4 shrink-0 mt-0.5" />
-                      )}
-                      <span className="leading-relaxed">
-                        {isAr ? emailOutcome.messageAr : emailOutcome.messageEn}
-                      </span>
-                    </div>
-
-                    {emailOutcome.previewUrl && (
-                      <Button
-                        asChild
-                        size="sm"
-                        className="w-full bg-success text-white hover:bg-success/90 gap-1.5"
-                      >
-                        <a
-                          href={emailOutcome.previewUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        >
-                          <ExternalLink className="size-3.5" />
-                          <span>{t.openCloudInboxBtn}</span>
-                        </a>
-                      </Button>
-                    )}
-
-                    {emailOutcome.messageId && (
-                      <p className="font-mono tabular-nums text-foreground" dir="ltr">
-                        {t.msgIdLabel} {emailOutcome.messageId}
-                      </p>
-                    )}
-                  </div>
-                )}
               </form>
+            )}
 
-              {/* Inline Browser Setup for Real Gmail / Resend (Zero File Editing!) */}
-              <form
-                onSubmit={handleSaveEmailConfig}
-                className="lg:col-span-5 rounded-2xl border border-border/70 dark:border-white/10 bg-muted/25 dark:bg-white/[0.03] p-5 flex flex-col gap-3"
-              >
-                <div className="flex items-center gap-2">
-                  <KeyRound className="size-4 text-primary shrink-0" />
-                  <h3 className="text-sm font-extrabold text-foreground">
-                    {t.inlineEmailTitle}
-                  </h3>
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  {t.inlineEmailDesc}
-                </p>
-
-                <div className="flex flex-col gap-1">
+            {/* Option B: GMAIL ONLY (2 Fields!) */}
+            {providerMode === "gmail" && (
+              <form onSubmit={handleSaveGmail} className="flex flex-col gap-3">
+                <div className="flex flex-col gap-1.5">
                   <label htmlFor="cfg-gmail-user" className="text-xs font-bold text-foreground">
                     {t.gmailUserLabel}
                   </label>
@@ -518,13 +575,15 @@ export function TwilioLiveTester() {
                     id="cfg-gmail-user"
                     type="email"
                     dir="ltr"
+                    required
                     value={gmailUser}
                     onChange={(e) => setGmailUser(e.target.value)}
                     placeholder="yourname@gmail.com"
+                    className="h-11"
                   />
                 </div>
 
-                <div className="flex flex-col gap-1">
+                <div className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <label htmlFor="cfg-gmail-pass" className="text-xs font-bold text-foreground">
                       {t.gmailPassLabel}
@@ -535,7 +594,7 @@ export function TwilioLiveTester() {
                       rel="noopener noreferrer"
                       className="text-xs font-bold text-primary hover:underline inline-flex items-center gap-1"
                     >
-                      <span>{t.getAppPassLink}</span>
+                      <span>{t.gmailGetLink}</span>
                       <ExternalLink className="size-3" />
                     </a>
                   </div>
@@ -543,223 +602,283 @@ export function TwilioLiveTester() {
                     id="cfg-gmail-pass"
                     type="password"
                     dir="ltr"
+                    required
                     value={gmailPass}
                     onChange={(e) => setGmailPass(e.target.value)}
                     placeholder="xxxx xxxx xxxx xxxx"
-                    className="font-mono"
+                    className="font-mono h-11"
                   />
                 </div>
 
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="cfg-resend-key" className="text-xs font-bold text-muted-foreground">
-                    {t.resendKeyLabel}
-                  </label>
-                  <Input
-                    id="cfg-resend-key"
-                    type="password"
-                    dir="ltr"
-                    value={resendKey}
-                    onChange={(e) => setResendKey(e.target.value)}
-                    placeholder="re_..."
-                    className="font-mono"
-                  />
-                </div>
+                <p className="text-[11px] text-muted-foreground leading-relaxed">{t.gmailHint}</p>
 
                 <Button
                   type="submit"
-                  variant="outline"
-                  size="sm"
-                  disabled={
-                    savingEmailCfg ||
-                    ((!gmailUser.trim() || !gmailPass.trim()) && !resendKey.trim())
-                  }
-                  className="w-full mt-1"
+                  disabled={savingEmailCfg || !gmailUser.trim() || !gmailPass.trim()}
+                  className="min-h-11 w-full bg-primary text-primary-foreground hover:bg-primary/90 font-bold"
                 >
-                  {savingEmailCfg ? t.savingConfigBtn : t.saveConfigBtn}
+                  {savingEmailCfg ? t.savingConfigBtn : t.gmailSaveBtn}
                 </Button>
+              </form>
+            )}
 
-                {emailCfgMsg && (
-                  <p
-                    className={`text-xs font-bold ${
-                      emailCfgMsg.ok ? "text-success" : "text-destructive"
-                    }`}
-                  >
-                    {emailCfgMsg.text}
+            {emailCfgMsg && (
+              <p
+                className={`text-xs font-bold leading-relaxed break-words ${
+                  emailCfgMsg.ok ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"
+                }`}
+              >
+                {emailCfgMsg.text}
+              </p>
+            )}
+          </div>
+
+          {/* STEP 2: Test Real Stamped Email */}
+          <form
+            onSubmit={handleSendEmail}
+            className="lg:col-span-6 rounded-2xl border border-border/70 dark:border-white/10 bg-muted/25 dark:bg-white/[0.03] p-4 sm:p-5 flex flex-col gap-3.5"
+          >
+            <div className="flex items-center gap-2">
+              <Send className="size-4 text-primary shrink-0" />
+              <h3 className="text-sm font-extrabold text-foreground">{t.step2Title}</h3>
+            </div>
+
+            {!emailStatus?.configured ? (
+              <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs font-bold text-amber-800 dark:text-amber-300 leading-relaxed">
+                {t.step2NeedConfig}
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground leading-relaxed">{t.step2ReadyDesc}</p>
+            )}
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="live-email-to" className="text-xs font-bold text-foreground">
+                {t.emailInputLabel}
+              </label>
+              <Input
+                id="live-email-to"
+                type="email"
+                dir="ltr"
+                required
+                disabled={!emailStatus?.configured}
+                value={emailTo}
+                onChange={(e) => setEmailTo(e.target.value)}
+                placeholder={t.emailPlaceholder}
+                className="h-11"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="live-email-phrase" className="text-xs font-bold text-foreground">
+                {t.phraseLabel}
+              </label>
+              <Input
+                id="live-email-phrase"
+                type="text"
+                maxLength={24}
+                required
+                disabled={!emailStatus?.configured}
+                value={secretPhrase}
+                onChange={(e) => setSecretPhrase(e.target.value)}
+                placeholder={t.phrasePlaceholder}
+                className="h-11"
+              />
+            </div>
+
+            <Button
+              type="submit"
+              variant="outline"
+              disabled={!emailStatus?.configured || sendingEmail || !emailTo.includes("@")}
+              className="min-h-11 w-full gap-2 font-bold border-primary/40 text-primary hover:bg-primary/10"
+            >
+              {sendingEmail ? <Spinner className="size-4" /> : <Send className="size-4" />}
+              <span>{sendingEmail ? t.sendingEmailBtn : t.sendEmailBtn}</span>
+            </Button>
+
+            {emailOutcome && (
+              <div
+                className={`rounded-xl border p-3.5 text-xs font-bold flex flex-col gap-2 break-words ${
+                  emailOutcome.ok
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : "border-destructive/40 bg-destructive/10 text-destructive"
+                }`}
+              >
+                <div className="flex items-start gap-2">
+                  {emailOutcome.ok ? (
+                    <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+                  )}
+                  <span className="leading-relaxed break-words">
+                    {isAr ? emailOutcome.messageAr : emailOutcome.messageEn}
+                  </span>
+                </div>
+
+                {emailOutcome.messageId && (
+                  <p className="font-mono text-[11px] text-foreground/75 break-all" dir="ltr">
+                    {t.msgIdLabel} {emailOutcome.messageId}
                   </p>
                 )}
-              </form>
+              </div>
+            )}
+          </form>
+        </div>
+      )}
+
+      {/* SMS WORKSPACE (Cleanly Separated) */}
+      {channel === "sms" && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <form
+            onSubmit={handleSaveSmsConfig}
+            className="lg:col-span-6 rounded-2xl border border-border/70 dark:border-white/10 bg-muted/25 dark:bg-white/[0.03] p-4 sm:p-5 flex flex-col gap-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <KeyRound className="size-4 text-primary shrink-0" />
+                <h3 className="text-sm font-extrabold text-foreground">{t.inlineSmsTitle}</h3>
+              </div>
+              <Badge variant="outline" className="text-[11px]">
+                {smsStatus?.configured ? t.smsLive : t.smsPending}
+              </Badge>
             </div>
-          </TabsContent>
+            <p className="text-xs text-muted-foreground leading-relaxed">{t.inlineSmsDesc}</p>
 
-          {/* TAB 2: TWILIO +213 LIVE SMS DISPATCH + INLINE TWILIO SETUP */}
-          <TabsContent value="sms" className="mt-0">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              <form
-                onSubmit={handleSendSms}
-                className="lg:col-span-7 flex flex-col gap-4 rounded-2xl border border-border/70 dark:border-white/10 bg-muted/25 dark:bg-white/[0.03] p-5"
+            <Input
+              id="cfg-twilio-sid"
+              type="text"
+              dir="ltr"
+              value={twilioSid}
+              onChange={(e) => setTwilioSid(e.target.value)}
+              placeholder={`${t.sidInputLabel} (AC...)`}
+              className="font-mono h-10"
+            />
+            <Input
+              id="cfg-twilio-token"
+              type="password"
+              dir="ltr"
+              value={twilioToken}
+              onChange={(e) => setTwilioToken(e.target.value)}
+              placeholder={t.tokenInputLabel}
+              className="font-mono h-10"
+            />
+            <Input
+              id="cfg-twilio-from"
+              type="text"
+              dir="ltr"
+              value={twilioFrom}
+              onChange={(e) => setTwilioFrom(e.target.value)}
+              placeholder={`${t.fromInputLabel} (+1...)`}
+              className="font-mono h-10"
+            />
+
+            <Button
+              type="submit"
+              variant="outline"
+              disabled={
+                savingSmsCfg ||
+                !twilioSid.trim() ||
+                !twilioToken.trim() ||
+                !twilioFrom.trim()
+              }
+              className="min-h-10 w-full font-bold"
+            >
+              {savingSmsCfg ? t.savingConfigBtn : t.gmailSaveBtn}
+            </Button>
+
+            {smsCfgMsg && (
+              <p
+                className={`text-xs font-bold break-words ${
+                  smsCfgMsg.ok ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"
+                }`}
               >
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="flex flex-col gap-1.5">
-                    <label htmlFor="twilio-test-phone" className="text-xs font-bold text-foreground">
-                      {t.phoneLabel}
-                    </label>
-                    <Input
-                      id="twilio-test-phone"
-                      type="tel"
-                      dir="ltr"
-                      required
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder={t.phonePlaceholder}
-                      className="font-mono tabular-nums"
-                    />
-                    {dzCheck.valid && (
-                      <p className="text-xs font-bold text-primary dark:text-secondary-aqua" dir="ltr">
-                        {dzCheck.operator} • {dzCheck.normalized}
-                      </p>
-                    )}
-                  </div>
+                {smsCfgMsg.text}
+              </p>
+            )}
+          </form>
 
-                  <div className="flex flex-col gap-1.5">
-                    <label htmlFor="twilio-test-phrase" className="text-xs font-bold text-foreground">
-                      {t.phraseLabel}
-                    </label>
-                    <Input
-                      id="twilio-test-phrase"
-                      type="text"
-                      maxLength={24}
-                      required
-                      value={secretPhrase}
-                      onChange={(e) => setSecretPhrase(e.target.value)}
-                      placeholder={t.phrasePlaceholder}
-                    />
-                  </div>
-                </div>
-
-                <Button
-                  type="submit"
-                  disabled={sendingSms || phone.trim().length < 8}
-                  className="min-h-[46px] w-full bg-primary text-primary-foreground hover:bg-primary/90 gap-2"
-                >
-                  {sendingSms ? <Spinner className="size-4" /> : <Send className="size-4" />}
-                  <span>{sendingSms ? t.sendingSmsBtn : t.sendSmsBtn}</span>
-                </Button>
-
-                {smsOutcome && (
-                  <div
-                    className={`rounded-xl border p-3.5 text-xs font-bold flex flex-col gap-1.5 ${
-                      smsOutcome.ok
-                        ? "border-success/40 bg-success/10 text-success"
-                        : "border-destructive/40 bg-destructive/10 text-destructive"
-                    }`}
-                  >
-                    <div className="flex items-start gap-2">
-                      {smsOutcome.ok ? (
-                        <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
-                      ) : (
-                        <AlertTriangle className="size-4 shrink-0 mt-0.5" />
-                      )}
-                      <span className="leading-relaxed">
-                        {isAr ? smsOutcome.messageAr : smsOutcome.messageEn}
-                      </span>
-                    </div>
-                    {smsOutcome.sid && (
-                      <p className="font-mono tabular-nums text-foreground ps-6" dir="ltr">
-                        {t.sidLabel} {smsOutcome.sid}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </form>
-
-              <form
-                onSubmit={handleSaveSmsConfig}
-                className="lg:col-span-5 rounded-2xl border border-border/70 dark:border-white/10 bg-muted/25 dark:bg-white/[0.03] p-5 flex flex-col gap-3"
-              >
-                <div className="flex items-center gap-2">
-                  <KeyRound className="size-4 text-primary shrink-0" />
-                  <h3 className="text-sm font-extrabold text-foreground">
-                    {t.inlineSmsTitle}
-                  </h3>
-                </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
-                  {t.inlineSmsDesc}
+          <form
+            onSubmit={handleSendSms}
+            className="lg:col-span-6 rounded-2xl border border-border/70 dark:border-white/10 bg-muted/25 dark:bg-white/[0.03] p-4 sm:p-5 flex flex-col gap-3.5"
+          >
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="twilio-test-phone" className="text-xs font-bold text-foreground">
+                {t.phoneLabel}
+              </label>
+              <Input
+                id="twilio-test-phone"
+                type="tel"
+                dir="ltr"
+                required
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder={t.phonePlaceholder}
+                className="font-mono h-11"
+              />
+              {dzCheck.valid && (
+                <p className="text-xs font-bold text-primary" dir="ltr">
+                  {dzCheck.operator} • {dzCheck.normalized}
                 </p>
+              )}
+            </div>
 
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="cfg-twilio-sid" className="text-xs font-bold text-foreground">
-                    {t.sidInputLabel}
-                  </label>
-                  <Input
-                    id="cfg-twilio-sid"
-                    type="text"
-                    dir="ltr"
-                    value={twilioSid}
-                    onChange={(e) => setTwilioSid(e.target.value)}
-                    placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
-                    className="font-mono"
-                  />
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="twilio-test-phrase" className="text-xs font-bold text-foreground">
+                {t.phraseLabel}
+              </label>
+              <Input
+                id="twilio-test-phrase"
+                type="text"
+                maxLength={24}
+                required
+                value={secretPhrase}
+                onChange={(e) => setSecretPhrase(e.target.value)}
+                placeholder={t.phrasePlaceholder}
+                className="h-11"
+              />
+            </div>
+
+            <Button
+              type="submit"
+              disabled={sendingSms || phone.trim().length < 8}
+              className="min-h-11 w-full bg-primary text-primary-foreground hover:bg-primary/90 gap-2 font-bold"
+            >
+              {sendingSms ? <Spinner className="size-4" /> : <Send className="size-4" />}
+              <span>{sendingSms ? t.sendingSmsBtn : t.sendSmsBtn}</span>
+            </Button>
+
+            {smsOutcome && (
+              <div
+                className={`rounded-xl border p-3 text-xs font-bold flex flex-col gap-1 break-words ${
+                  smsOutcome.ok
+                    ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : "border-destructive/40 bg-destructive/10 text-destructive"
+                }`}
+              >
+                <div className="flex items-start gap-2">
+                  {smsOutcome.ok ? (
+                    <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertTriangle className="size-4 shrink-0 mt-0.5" />
+                  )}
+                  <span>{isAr ? smsOutcome.messageAr : smsOutcome.messageEn}</span>
                 </div>
-
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="cfg-twilio-token" className="text-xs font-bold text-foreground">
-                    {t.tokenInputLabel}
-                  </label>
-                  <Input
-                    id="cfg-twilio-token"
-                    type="password"
-                    dir="ltr"
-                    value={twilioToken}
-                    onChange={(e) => setTwilioToken(e.target.value)}
-                    placeholder="Auth Token"
-                    className="font-mono"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-1">
-                  <label htmlFor="cfg-twilio-from" className="text-xs font-bold text-foreground">
-                    {t.fromInputLabel}
-                  </label>
-                  <Input
-                    id="cfg-twilio-from"
-                    type="text"
-                    dir="ltr"
-                    value={twilioFrom}
-                    onChange={(e) => setTwilioFrom(e.target.value)}
-                    placeholder="+15017122661"
-                    className="font-mono"
-                  />
-                </div>
-
-                <Button
-                  type="submit"
-                  variant="outline"
-                  size="sm"
-                  disabled={
-                    savingSmsCfg ||
-                    !twilioSid.trim() ||
-                    !twilioToken.trim() ||
-                    !twilioFrom.trim()
-                  }
-                  className="w-full mt-1"
-                >
-                  {savingSmsCfg ? t.savingConfigBtn : t.saveConfigBtn}
-                </Button>
-
-                {smsCfgMsg && (
-                  <p
-                    className={`text-xs font-bold ${
-                      smsCfgMsg.ok ? "text-success" : "text-destructive"
-                    }`}
-                  >
-                    {smsCfgMsg.text}
+                {smsOutcome.sid && (
+                  <p className="font-mono text-[11px] text-foreground/75 ps-6 break-all" dir="ltr">
+                    {t.sidLabel} {smsOutcome.sid}
                   </p>
                 )}
-              </form>
-            </div>
-          </TabsContent>
-        </Tabs>
-      </div>
+              </div>
+            )}
+          </form>
+        </div>
+      )}
+    </div>
+  );
+
+  if (embedded) return body;
+  return (
+    <section dir={dir} className="max-w-5xl mx-auto px-4 sm:px-6 pt-6 pb-2">
+      {body}
     </section>
   );
 }

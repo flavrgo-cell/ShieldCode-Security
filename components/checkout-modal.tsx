@@ -1,853 +1,604 @@
-"use client";
+'use client'
 
-import React, { useState, useEffect } from "react";
-import { m, useReducedMotion } from "framer-motion";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { SelfieCamera } from "./selfie-camera";
-import { PROVIDER_INFO, type Provider } from "@/lib/types";
+import { useState } from 'react'
+import Link from 'next/link'
 import {
+  CheckCircle2,
   CreditCard,
-  Shield,
-  Clock,
-  AlertTriangle,
-  CheckCircle,
-  XCircle,
-  ArrowLeft,
-  Lock,
-  Smartphone,
-  Wallet,
-  Building2,
+  ExternalLink,
+  Mail,
+  MapPin,
+  ShieldAlert,
+  ShieldCheck,
+  ShoppingBag,
+  User,
   X,
-  Check,
-  Copy,
-  Printer,
-  Sparkles,
-  Camera,
-} from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
-import { useI18n } from "@/lib/i18n";
-import { formatDzd } from "@/lib/currency";
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { useI18n } from '@/lib/i18n'
+import { formatDzd } from '@/lib/currency'
+import { STORE_MERCHANT } from '@/lib/store-products'
+import {
+  BIO_API,
+  BioIssue,
+  bioFetch,
+  issueText,
+  useBioAction,
+  useCards,
+  useSecondsLeft,
+  type CaptureSession,
+  type OtpSession,
+  type ScanResult,
+  type Verification,
+} from '@/lib/biometrics/client'
+import { CaptureStep } from './biometric-capture-step'
 
-interface CheckoutModalProps {
-  product: {
-    id: number;
-    name: string;
-    price: number;
-    image: string;
-  };
-  onClose: () => void;
+type Product = { id: number; name: string; price: number; image: string }
+type Phase =
+  | { kind: 'choose' }
+  | { kind: 'scan'; session: CaptureSession }
+  | { kind: 'retry'; retryOf: string }
+  | { kind: 'blocked' }
+  | { kind: 'otp'; session: OtpSession }
+  | { kind: 'verified'; receipt: Verification }
+
+type InboxPayload = {
+  demo: boolean
+  code?: string
+  emailMasked?: string
+  provider?: string
+  deliveryError?: string
 }
 
-type Step = "details" | "camera" | "pending" | "approved" | "rejected" | "error";
+const WILAYAS_AR = [
+  '16 - الجزائر العاصمة',
+  '31 - وهران',
+  '25 - قسنطينة',
+  '19 - سطيف',
+  '09 - البليدة',
+  '06 - بجاية',
+  '15 - تيزي وزو',
+  '23 - عنابة',
+  '13 - تلمسان',
+  '05 - باتنة',
+] as const
 
-interface PaymentOption {
-  id: Provider;
-  titleAr: string;
-  titleEn: string;
-  descAr: string;
-  descEn: string;
-  badgeAr: string;
-  badgeEn: string;
-  demoAccount: string;
-  icon: React.ElementType;
-  gradient: string;
-  borderColor: string;
-}
-
-const PAYMENT_OPTIONS: PaymentOption[] = [
-  {
-    id: "edahabia",
-    titleAr: "البطاقة الذهبية (Edahabia)",
-    titleEn: "Edahabia Gold Card",
-    descAr: "بريد الجزائر • بطاقة الدفع الوطنية الرسمية (BIN 6280)",
-    descEn: "Algérie Poste • National Gold Card (BIN 6280)",
-    badgeAr: "موصى به",
-    badgeEn: "Recommended",
-    demoAccount: "6280••••4821",
-    icon: CreditCard,
-    gradient: "from-amber-500/20 via-amber-600/10 to-transparent",
-    borderColor: "border-amber-500",
+const copy = {
+  ar: {
+    title: 'إتمام الطلب والدفع',
+    subtitle: 'أدخل بيانات الاستلام واختر بطاقة الدفع لإتمام عملية الشراء بأمان.',
+    customerName: 'الاسم الكامل للمستلم',
+    customerPlaceholder: 'مثال: هشام بن شيخ',
+    wilayaLabel: 'ولاية التوصيل',
+    method: 'بطاقة الدفع الإلكتروني (الذهبية / CIB)',
+    loading: 'جارٍ تحميل بطاقاتك المحفوظة…',
+    noCards: 'بطاقتك غير محصّنة بعد في درع البطاقة الذهبية. قم بتسجيلها وتحصينها بالوجه أولاً لإتمام الدفع.',
+    setup: 'تحصين البطاقة الذهبية الآن',
+    signIn: 'تسجيل الدخول',
+    refresh: 'إعادة تحميل البطاقات',
+    payBtn: 'تأكيد الطلب والدفع الآن',
+    opening: 'جارٍ تحويلك لبوابة حماية البطاقة…',
+    shieldBanner: 'لحماية بطاقتك من الاستخدام غير المصرّح به، يتطلب تأكيد هويتك بالوجه الحي قبل إرسال رمز الدفع (OTP).',
+    retry: 'تعذّر تأكيد التطابق بسبب الإضاءة أو الحركة. يمكنك إعادة المسح مرة واحدة لإكمال طلبك.',
+    rescan: 'إعادة المسح الآن',
+    blockedTitle: 'تم إيقاف عملية الدفع لحماية بطاقتك',
+    blocked: 'لم تتطابق البصمة البيومترية مع صاحب البطاقة المسجّل؛ لذلك لم يُصدر أو يُرسل أي رمز OTP، وتم إرسال تنبيه أمني لصاحب البطاقة.',
+    code: 'أدخل رمز تأكيد الدفع (6 أرقام)',
+    next: 'تأكيد وإتمام الشراء',
+    checking: 'جارٍ التحقق من الرمز…',
+    expired: 'انتهت صلاحية الرمز. يمكنك إعادة محاولة الطلب.',
+    sentDirect: 'تم إرسال رمز الدفع المختوم (OTP) إلى بريد صاحب البطاقة:',
+    sentCheckInbox: 'افتح تطبيق البريد الإلكتروني على هاتفك، تأكد من وجود ختم الأمان الشخصي، ثم أدخل الرمز المكوّن من 6 أرقام أدناه.',
+    gatewayMissing: 'لم يتم ربط مزوّد إرسال البريد الحقيقي (Resend أو Gmail) بعد.',
+    gatewayHint: 'لإرسال رمز الـ OTP مباشرة إلى بريدك الحقيقي دون إظهاره في صفحة الشراء، اربط Resend (بمفتاح واحد) أو Gmail لمرة واحدة من الخزنة.',
+    connectGmailBtn: 'ربط البريد الآن (Resend / Gmail)',
+    sentDemo: 'أُصدر رمز التأكيد بعد نجاح مطابقة الوجه. تحقق من بريدك الإلكتروني المسجّل وأدخل الرمز أدناه.',
+    restart: 'تعديل بيانات الطلب',
+    close: 'إغلاق',
+    approved: 'تم تأكيد طلبك بنجاح!',
+    receiptSub: 'تم توثيق عملية الدفع عبر بصمة الوجه الحي ورمز OTP المختوم. سيتم تجهيز طلبك للشحن.',
+    ref: 'رقم الطلب / المرجع',
+    recipient: 'المستلم',
+    steps: ['الطلب والدفع', 'حماية البطاقة', 'رمز OTP', 'تم الطلب'],
   },
-  {
-    id: "baridimob",
-    titleAr: "تطبيق بريدي موب (BaridiMob)",
-    titleEn: "BaridiMob Mobile App",
-    descAr: "الدفع الفوري المباشر عبر الهاتف النقال الجزائري",
-    descEn: "Instant direct mobile payment via Algérie Poste",
-    badgeAr: "دفع سريع",
-    badgeEn: "Fast Pay",
-    demoAccount: "BARI-12345",
-    icon: Smartphone,
-    gradient: "from-teal-500/20 via-emerald-600/10 to-transparent",
-    borderColor: "border-teal-500",
+  en: {
+    title: 'Complete Order & Payment',
+    subtitle: 'Enter delivery details and choose your payment card to complete checkout safely.',
+    customerName: 'Recipient full name',
+    customerPlaceholder: 'e.g. Hichem Benchikh',
+    wilayaLabel: 'Delivery wilaya',
+    method: 'Payment Card (Edahabia / CIB)',
+    loading: 'Loading your saved cards…',
+    noCards: 'No face-shielded card is linked yet. Shield your Edahabia or CIB card first to pay securely.',
+    setup: 'Shield card now',
+    signIn: 'Sign in',
+    refresh: 'Reload cards',
+    payBtn: 'Confirm & Pay Now',
+    opening: 'Connecting to card shield…',
+    shieldBanner: 'To protect your card against unauthorized use, live biometric verification is required before dispatching the payment OTP.',
+    retry: 'Could not confirm the match due to light or movement. You have one retry for this order.',
+    rescan: 'Scan again',
+    blockedTitle: 'Payment blocked to protect your card',
+    blocked: 'Live face did not match the cardholder. No OTP code was issued and a security alert was dispatched to the card owner.',
+    code: 'Enter payment confirmation code (6 digits)',
+    next: 'Confirm & Place Order',
+    checking: 'Verifying code…',
+    expired: 'The code expired. Start a new checkout.',
+    sentDirect: 'Stamped payment OTP sent directly to the cardholder email:',
+    sentCheckInbox: 'Open your email app, verify your personal Anti-Phishing stamp, and enter the 6-digit code below.',
+    gatewayMissing: 'Real email delivery (Resend or Gmail) is not connected yet.',
+    gatewayHint: 'To deliver OTP codes straight to your real email inbox without displaying them here, connect Resend (1 key) or Gmail once in Vault.',
+    connectGmailBtn: 'Connect Email Now (Resend / Gmail)',
+    sentDemo: 'Payment code issued after live face match. Check your registered email and enter the code below.',
+    restart: 'Back to order details',
+    close: 'Close',
+    approved: 'Order Confirmed!',
+    receiptSub: 'Payment verified via live face biometrics and stamped OTP. Your order is being prepared.',
+    ref: 'Order reference',
+    recipient: 'Recipient',
+    steps: ['Order', 'Face Shield', 'OTP', 'Confirmed'],
   },
-  {
-    id: "eccp",
-    titleAr: "البطاقة البنكية البيبينكية (CIB / ECCP)",
-    titleEn: "CIB Interbank & ECCP",
-    descAr: "بطاقات البنوك الجزائرية وشبكة النقد الآلي GIE Monétique",
-    descEn: "Algerian Bank Cards via GIE Monétique network",
-    badgeAr: "بنكي",
-    badgeEn: "Interbank",
-    demoAccount: "ECCP-11111",
-    icon: Building2,
-    gradient: "from-cyan-500/20 via-blue-600/10 to-transparent",
-    borderColor: "border-cyan-500",
-  },
-  {
-    id: "redotpay",
-    titleAr: "بطاقة RedotPay الدولية",
-    titleEn: "RedotPay Visa / Crypto",
-    descAr: "بطاقة فيزا دولية بالعملات الرقمية والدولار",
-    descEn: "Global Crypto & USD Visa Card",
-    badgeAr: "دولي",
-    badgeEn: "Global",
-    demoAccount: "RDPAY-67890",
-    icon: Wallet,
-    gradient: "from-rose-500/20 via-red-600/10 to-transparent",
-    borderColor: "border-rose-500",
-  },
-];
+} as const
 
-export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
-  const { locale, dir } = useI18n();
-  const isAr = locale === "ar";
-  const prefersReduced = useReducedMotion();
+export function CheckoutModal({ product, onClose }: { product: Product; onClose: () => void }) {
+  const { locale, dir } = useI18n()
+  const isAr = locale === 'ar'
+  const t = isAr ? copy.ar : copy.en
+  const cards = useCards()
+  const action = useBioAction()
 
-  const [step, setStep] = useState<Step>("details");
-  const [provider, setProvider] = useState<Provider>("edahabia");
-  const [accountId, setAccountId] = useState("6280••••4821");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [transactionId, setTransactionId] = useState<string | null>(null);
-  const [antiPhishingCode, setAntiPhishingCode] = useState<string | null>(null);
-  const [copiedReceipt, setCopiedReceipt] = useState(false);
-  const [linkedAccounts, setLinkedAccounts] = useState<
-    Array<{ account_id: string; provider: Provider; institution_name: string }>
-  >([]);
+  const [customerName, setCustomerName] = useState(isAr ? 'هشام بن شيخ' : 'Hichem Benchikh')
+  const [wilaya, setWilaya] = useState<string>(WILAYAS_AR[0])
+  const [picked, setPicked] = useState('')
+  const [phase, setPhase] = useState<Phase>({ kind: 'choose' })
+  const [pending, setPending] = useState(false)
+  const [code, setCode] = useState('')
+  const [inboxInfo, setInboxInfo] = useState<InboxPayload | null>(null)
 
-  useEffect(() => {
-    let active = true;
-    fetch("/api/v1/accounts", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (active && Array.isArray(data?.accounts)) {
-          setLinkedAccounts(data.accounts.slice(0, 6));
-        }
+  const enrolled = cards.data?.cards.filter((c) => c.enrolledAt) ?? []
+  const card = enrolled.find((c) => c.id === picked) ?? enrolled[0]
+  const ttl = useSecondsLeft(phase.kind === 'otp' ? phase.session.expiresAt : undefined)
+  const activeStep = phase.kind === 'choose' ? 0 : phase.kind === 'otp' ? 2 : phase.kind === 'verified' ? 3 : 1
+  const displayAmount =
+    phase.kind === 'verified'
+      ? phase.receipt.amountDzd
+      : phase.kind === 'scan'
+      ? phase.session.amountDzd ?? product.price
+      : product.price
+
+  function restart() {
+    setPhase({ kind: 'choose' })
+    action.clear()
+    setPending(false)
+    setCode('')
+    setInboxInfo(null)
+  }
+
+  function startCheckout(retryOf?: string) {
+    if (!card) return
+    return action.run(async (signal) => {
+      const session = await bioFetch<CaptureSession>('/api/checkout', signal, {
+        productId: product.id,
+        cardId: card.id,
+        ...(retryOf ? { retryOf } : {}),
       })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
+      if (session.state !== 'capture' || session.demo !== cards.data?.demo) throw new BioIssue('UNAVAILABLE')
+      setPending(false)
+      setPhase({ kind: 'scan', session })
+    })
+  }
 
-  // Sync default demo account when user clicks a different payment option
-  const handleSelectProvider = (opt: PaymentOption) => {
-    setProvider(opt.id);
-    setAccountId(opt.demoAccount);
-    setError(null);
-  };
-
-  // Real-time subscription for transaction status
-  useEffect(() => {
-    if (
-      !transactionId ||
-      step !== "pending" ||
-      !process.env.NEXT_PUBLIC_SUPABASE_URL ||
-      !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
-    ) {
-      return;
-    }
-
-    try {
-      const supabase = createClient();
-      const channel = supabase
-        .channel(`transaction-${transactionId}`)
-        .on(
-          "postgres_changes",
-          {
-            event: "UPDATE",
-            schema: "public",
-            table: "transactions",
-            filter: `id=eq.${transactionId}`,
-          },
-          (payload) => {
-            const newStatus = payload.new.status;
-            if (newStatus === "approved") {
-              setStep("approved");
-            } else if (newStatus === "rejected") {
-              setStep("rejected");
-            }
+  async function checkFace(frames?: number[][]) {
+    if (phase.kind !== 'scan') return
+    const { session } = phase
+    if (session.demo !== Boolean(frames)) return
+    return action.run(async (signal) => {
+      setPending(false)
+      const result = await bioFetch<ScanResult>(`${BIO_API}/verify`, signal, {
+        token: session.token,
+        ...(session.demo ? { frames } : {}),
+      })
+      if (result.state === 'pending') setPending(true)
+      else if (result.state === 'retry') setPhase({ kind: 'retry', retryOf: result.retryOf })
+      else if (result.state === 'biometric_failed') setPhase({ kind: 'blocked' })
+      else if (result.state === 'otp_sent' && result.demo === session.demo) {
+        setPhase({ kind: 'otp', session: result })
+        // Pre-fetch local inbox metadata (email delivery status & preview link) in demo mode
+        if (result.demo) {
+          try {
+            const info = await bioFetch<InboxPayload>(`${BIO_API}/demo-inbox?id=${encodeURIComponent(result.id)}`, signal)
+            if (info.demo) setInboxInfo(info)
+          } catch {
+            // Optional prefetch; user can still click Show Code button
           }
-        )
-        .subscribe();
-
-      return () => {
-        supabase.removeChannel(channel);
-      };
-    } catch {
-      // Graceful offline fallback
-    }
-  }, [transactionId, step]);
-
-  const handleDetailsSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!accountId.trim()) {
-      setError(
-        isAr
-          ? "أدخل رقم البطاقة أو اختر أحد الحسابات المسجلة أدناه للمتابعة."
-          : "Enter your card/account number or select a saved account chip below to continue."
-      );
-      return;
-    }
-    setError(null);
-    setStep("camera");
-  };
-
-  const handleSelfieCapture = async (imageDataUrl: string) => {
-    setIsSubmitting(true);
-    setError(null);
-
-    try {
-      const response = await fetch("/api/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          accountId,
-          provider,
-          amount: product.price,
-          merchantName: `TechStore - ${product.name}`,
-          selfieImage: imageDataUrl,
-        }),
-      });
-
-      const text = await response.text();
-      let data;
-      try {
-        data = JSON.parse(text);
-      } catch {
-        throw new Error(
-          isAr
-            ? "تعذر الاتصال بخادم التحقق حالياً. يرجى المحاولة مرة أخرى."
-            : "Unable to reach the verification server. Please try again."
-        );
+        }
+      } else {
+        throw new BioIssue('UNAVAILABLE')
       }
+    })
+  }
 
-      if (!response.ok) {
-        throw new Error(
-          data.error ||
-            (isAr
-              ? "تعذر التحقق من رقم الحساب المدخل. تأكد من اختيار حساب مسجل."
-              : "Could not verify the entered account ID. Make sure you selected a registered account.")
-        );
-      }
+  function confirmOtp() {
+    if (phase.kind !== 'otp' || !ttl || !/^[0-9]{6}$/.test(code)) return
+    const { id } = phase.session
+    return action.run(async (signal) => {
+      const receipt = await bioFetch<Verification>('/api/v1/checkout/confirm-otp', signal, { id, otp: code })
+      if (receipt.state !== 'verified' || receipt.paymentCaptured !== false) throw new BioIssue('UNAVAILABLE')
+      setCode('')
+      setInboxInfo(null)
+      setPhase({ kind: 'verified', receipt })
+    })
+  }
 
-      setTransactionId(data.transactionId);
-      setAntiPhishingCode(data.antiPhishingCode);
-      setStep("pending");
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : isAr
-          ? "حدث خطأ غير متوقع أثناء إرسال طلب التحقق. يرجى المحاولة مجدداً."
-          : "An unexpected error occurred while submitting verification. Please try again."
-      );
-      setStep("error");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleSimulateInstantApproval = () => {
-    setStep("approved");
-  };
+  const isScanning = phase.kind === 'scan'
 
   return (
-    <m.div
-      dir={dir}
-      initial={{ opacity: 0 }}
-      animate={{
-        opacity: 1,
-        transition: { duration: prefersReduced ? 0.12 : 0.2, ease: [0.16, 1, 0.3, 1] },
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !isScanning) onClose()
       }}
-      exit={{
-        opacity: 0,
-        transition: { duration: 0.14, ease: [0.16, 1, 0.3, 1] },
-      }}
-      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center overflow-y-auto p-0 sm:p-6 bg-slate-950/65 backdrop-blur-xs"
     >
-      {/* Modal Dialog Card (Bottom Sheet on mobile <640px, Centered Dialog on >=640px) */}
-      <m.div
-        id="checkout-modal-dialog"
-        initial={{
-          opacity: 0,
-          y: prefersReduced ? 0 : 12,
-          scale: prefersReduced ? 1 : 0.985,
+      <DialogContent
+        dir={dir}
+        showCloseButton={false}
+        onInteractOutside={(e) => {
+          if (isScanning) e.preventDefault()
         }}
-        animate={{
-          opacity: 1,
-          y: 0,
-          scale: 1,
-          transition: {
-            duration: prefersReduced ? 0.12 : 0.24,
-            ease: [0.16, 1, 0.3, 1],
-          },
+        onPointerDownOutside={(e) => {
+          if (isScanning) e.preventDefault()
         }}
-        exit={{
-          opacity: 0,
-          y: prefersReduced ? 0 : 8,
-          scale: prefersReduced ? 1 : 0.985,
-          transition: { duration: 0.15, ease: [0.16, 1, 0.3, 1] },
+        onEscapeKeyDown={(e) => {
+          if (isScanning) e.preventDefault()
         }}
-        className="print-receipt-surface relative w-full max-w-xl overflow-hidden rounded-t-3xl sm:rounded-3xl border border-teal-500/25 dark:border-white/10 bg-white dark:bg-[#061820] p-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-8 shadow-2xl ring-1 ring-white/30 dark:ring-white/10 max-h-[92dvh] overflow-y-auto"
+        className="max-h-[min(92dvh,54rem)] overflow-y-auto motion-reduce:animate-none"
       >
-        {/* Close Button */}
-        <button
-          id="checkout-modal-close-btn"
-          type="button"
-          onClick={onClose}
-          aria-label={isAr ? "إغلاق النافذة" : "Close modal"}
-          className="absolute top-4 end-4 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer z-10"
-        >
-          <X className="w-5 h-5" />
-        </button>
+        <header className="flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <DialogTitle className="flex items-center gap-2 text-lg font-extrabold">
+              <ShoppingBag className="size-5 shrink-0 text-primary" aria-hidden="true" />
+              {t.title}
+            </DialogTitle>
+            <DialogDescription>{t.subtitle}</DialogDescription>
+          </div>
+          <DialogClose asChild>
+            <Button type="button" size="icon" variant="ghost" aria-label={t.close}>
+              <X className="size-4" />
+            </Button>
+          </DialogClose>
+        </header>
 
-        {/* Modal Header */}
-        <div className="flex items-center gap-3 mb-6 border-b border-teal-500/15 dark:border-white/10 pb-4">
-          <div className="w-11 h-11 anti-banding-teal rounded-2xl flex items-center justify-center text-white shadow-retina-glow ring-1 ring-white/20 shrink-0">
-            <Lock className="w-5 h-5" />
-          </div>
-          <div>
-            <h2 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
-              {isAr ? "بوابة الدفع الآمن • SecurePay" : "SecurePay Payment Gateway"}
-            </h2>
-            <p className="text-xs text-teal-700 dark:text-cyan-300 font-medium">
-              {isAr
-                ? "دفع محمي بنظام التحقق البيومتري المزدوج ومكافحة التصيد"
-                : "Protected with biometric selfie identity verification"}
+        {/* Order Item Summary */}
+        <div className="flex items-center gap-3 rounded-xl border bg-muted/40 p-3">
+          <img
+            src={product.image}
+            alt={product.name}
+            className="size-12 shrink-0 rounded-lg object-cover border"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs text-muted-foreground" dir="ltr">
+              {STORE_MERCHANT}
             </p>
+            <p className="truncate text-sm font-bold">{product.name}</p>
           </div>
+          <bdi dir="ltr" className="shrink-0 font-mono text-sm font-extrabold text-primary tabular-nums">
+            {formatDzd(displayAmount, locale)}
+          </bdi>
         </div>
 
-        {/* ====================================================================
-            STEP 1: DETAILS & ADOPTED PAYMENT METHODS SELECTION
-        ==================================================================== */}
-        {step === "details" && (
-          <div className="space-y-6">
-            {/* Selected Product Summary Banner */}
-            <div className="flex items-center gap-4 p-4 rounded-2xl bg-teal-50/80 dark:bg-slate-900/60 border border-teal-500/20 dark:border-teal-500/30">
-              <img
-                src={product.image}
-                alt={product.name}
-                className="w-16 h-16 sm:w-20 sm:h-20 object-cover rounded-xl shrink-0 shadow-sm border border-slate-200 dark:border-slate-800"
-              />
-              <div className="flex-1 min-w-0">
-                <span className="inline-block rounded-full bg-teal-100 dark:bg-teal-950/80 px-2.5 py-0.5 text-xs font-extrabold text-teal-800 dark:text-teal-300 mb-1">
-                  {isAr ? "المنتج المحدد" : "Selected Item"}
-                </span>
-                <h3 className="text-sm sm:text-base font-extrabold line-clamp-2 sm:line-clamp-1 text-slate-900 dark:text-white leading-tight">
-                  {product.name}
-                </h3>
-                <p className="text-xl sm:text-2xl font-black text-teal-700 dark:text-cyan-300 tabular-nums">
-                  {formatDzd(product.price, locale)}
+        {/* Clean 4-Step Progress Bar */}
+        <ol className="grid grid-cols-4 gap-1 text-center text-xs" aria-label={t.title}>
+          {t.steps.map((name, i) => (
+            <li
+              key={name}
+              aria-current={i === activeStep ? 'step' : undefined}
+              className={`border-t-2 pt-2 ${
+                i < activeStep
+                  ? 'border-emerald-500 font-semibold text-emerald-600 dark:text-emerald-400'
+                  : i === activeStep
+                  ? 'border-primary font-bold text-foreground'
+                  : 'border-border text-muted-foreground'
+              }`}
+            >
+              {name}
+            </li>
+          ))}
+        </ol>
+
+        {/* STEP 1: Natural Store Checkout Form */}
+        {phase.kind === 'choose' && (
+          <section className="space-y-4">
+            {cards.loading ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                {t.loading}
+              </p>
+            ) : cards.issue ? (
+              <div className="space-y-3">
+                <p role="alert" className="text-sm text-destructive">
+                  {issueText(cards.issue, isAr)}
                 </p>
+                {cards.issue === 'SIGN_IN_REQUIRED' ? (
+                  <Button asChild>
+                    <Link href="/login">{t.signIn}</Link>
+                  </Button>
+                ) : (
+                  <Button type="button" onClick={cards.refresh} variant="outline">
+                    {t.refresh}
+                  </Button>
+                )}
               </div>
-            </div>
-
-            {/* ADOPTED PAYMENT METHODS TITLE */}
-            <div className="space-y-1">
-              <div className="flex items-center justify-between">
-                <Label className="text-sm font-extrabold text-slate-900 dark:text-white">
-                  {isAr ? "طرق الدفع المعتمدة في المنصة:" : "Select Payment Method:"}
-                </Label>
-                <span className="text-xs font-bold text-teal-700 dark:text-cyan-300">
-                  {isAr ? "4 طرق رسمية متوفرة" : "4 Official Methods"}
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {isAr
-                  ? "اختر طريقة الدفع الجزائرية أو الدولية التي تناسبك لإتمام العملية:"
-                  : "Choose your preferred payment provider to proceed:"}
-              </p>
-            </div>
-
-            {/* 4 Interactive Visual Payment Method Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {PAYMENT_OPTIONS.map((opt) => {
-                const isSelected = provider === opt.id;
-                const IconComponent = opt.icon;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => handleSelectProvider(opt)}
-                    className={`relative flex flex-col justify-between p-3.5 rounded-2xl border-2 text-start transition-[border-color,background-color,box-shadow] duration-150 cursor-pointer ${
-                      isSelected
-                        ? `${opt.borderColor} bg-gradient-to-br ${opt.gradient} shadow-md ring-2 ring-teal-500/20 scale-[1.01]`
-                        : "border-slate-200 dark:border-teal-900/50 bg-white dark:bg-[#071924]/60 hover:border-teal-400/50 dark:hover:border-teal-700"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2 mb-2">
-                      <div className="flex items-center gap-2">
-                        <div
-                          className={`w-8 h-8 rounded-xl flex items-center justify-center text-white shadow-xs ${
-                            opt.id === "edahabia"
-                              ? "bg-amber-600"
-                              : opt.id === "baridimob"
-                              ? "bg-teal-600"
-                              : opt.id === "eccp"
-                              ? "bg-cyan-600"
-                              : "bg-rose-600"
-                          }`}
-                        >
-                          <IconComponent className="w-4 h-4" />
-                        </div>
-                        <span className="text-xs font-extrabold text-slate-900 dark:text-white">
-                          {isAr ? opt.titleAr : opt.titleEn}
-                        </span>
-                      </div>
-                      {isSelected ? (
-                        <div className="w-5 h-5 rounded-full bg-teal-600 text-white flex items-center justify-center shrink-0">
-                          <Check className="w-3.5 h-3.5" />
-                        </div>
-                      ) : (
-                        <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
-                          {isAr ? opt.badgeAr : opt.badgeEn}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-600 dark:text-slate-400 leading-snug">
-                      {isAr ? opt.descAr : opt.descEn}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Account ID / Card Number Input Form */}
-            <form onSubmit={handleDetailsSubmit} className="space-y-4 pt-2">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="accountId" className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                    {provider === "edahabia"
-                      ? isAr
-                        ? "رقم البطاقة الذهبية أو حساب بريد الجزائر:"
-                        : "Edahabia Card Number or Account ID:"
-                      : provider === "baridimob"
-                      ? isAr
-                        ? "معرف حساب بريدي موب أو رقم الهاتف:"
-                        : "BaridiMob ID or Algerian Mobile Number:"
-                      : provider === "eccp"
-                      ? isAr
-                        ? "رقم حساب بطاقة CIB / ECCP:"
-                        : "CIB / ECCP Account Number:"
-                      : isAr
-                      ? "معرف محفظة RedotPay:"
-                      : "RedotPay Account ID:"}
-                  </Label>
-                  <span className="text-xs font-mono text-teal-700 dark:text-teal-300 font-bold">
-                    {provider.toUpperCase()}
-                  </span>
-                </div>
-
-                <Input
-                  id="accountId"
-                  dir="ltr"
-                  value={accountId}
-                  onChange={(e) => {
-                    setError(null);
-                    setAccountId(e.target.value);
-                  }}
-                  placeholder={
-                    provider === "edahabia"
-                      ? "6280 0014 8821 4821"
-                      : provider === "baridimob"
-                      ? "BARI-12345"
-                      : provider === "redotpay"
-                      ? "RDPAY-67890"
-                      : "ECCP-11111"
-                  }
-                  className="h-12 rounded-2xl border-2 border-teal-300 dark:border-teal-500/40 bg-white dark:bg-[#031017] px-4 font-mono text-base font-extrabold text-slate-900 dark:text-white focus:border-teal-600 dark:focus:border-cyan-400 text-end"
-                />
-
-                {/* Quick Auto-Fill Linked & Demo Accounts */}
-                <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs">
-                  <span className="text-slate-500 dark:text-slate-400 font-medium">
-                    {isAr ? "حسابات مسجلة (سريع):" : "Saved Accounts:"}
-                  </span>
-                  {(linkedAccounts.length > 0
-                    ? linkedAccounts.map((acc) => ({
-                        id: acc.account_id,
-                        provider: acc.provider,
-                        label: acc.account_id,
-                        title: acc.institution_name,
-                      }))
-                    : PAYMENT_OPTIONS.map((opt) => ({
-                        id: opt.demoAccount,
-                        provider: opt.id,
-                        label: opt.demoAccount,
-                        title: opt.titleEn,
-                      }))
-                  ).map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      title={item.title}
-                      onClick={() => {
-                        setProvider(item.provider);
-                        setAccountId(item.label);
-                        setError(null);
-                      }}
-                      className={`min-h-[44px] sm:min-h-[38px] font-mono text-xs px-3 py-1.5 rounded-lg border cursor-pointer transition-colors ${
-                        accountId === item.label
-                          ? "bg-teal-500/20 text-teal-800 dark:text-cyan-300 border-teal-500 font-bold"
-                          : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700 hover:bg-teal-50"
-                      }`}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {error && (
-                <div className="flex items-center gap-2 rounded-2xl border border-red-300 dark:border-red-500/40 bg-red-50 dark:bg-red-950/50 p-3 text-xs font-bold text-red-700 dark:text-red-200">
-                  <AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              {/* Continue to Selfie Camera Verification Button */}
-              <Button
-                type="submit"
-                className="w-full min-h-[50px] py-3 px-3 sm:px-4 rounded-2xl anti-banding-teal font-extrabold text-white text-xs sm:text-base shadow-retina-glow gap-1.5 sm:gap-2 hover-lift-gpu cursor-pointer text-center"
-              >
-                <Camera className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
-                <span className="truncate sm:whitespace-normal">
-                  {isAr
-                    ? "المتابعة إلى التحقق بكاميرا السيلفي"
-                    : "Continue to Selfie Camera Verification"}
-                </span>
-              </Button>
-
-              <div className="flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400 pt-1">
-                <Shield className="w-3.5 h-3.5 text-teal-600 dark:text-cyan-400" />
-                <span>
-                  {isAr
-                    ? "التحقق البيومتري يمنع المحتالين من استغلال بطاقتك أو حسابك"
-                    : "Biometric selfie stops scammers from abusing your payment account"}
-                </span>
-              </div>
-            </form>
-          </div>
-        )}
-
-        {/* ====================================================================
-            STEP 2: BIOMETRIC SELFIE CAMERA VERIFICATION STAGE
-        ==================================================================== */}
-        {step === "camera" && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between border-b border-teal-500/15 dark:border-white/10 pb-3">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setStep("details")}
-                className="gap-1.5 text-xs font-bold text-teal-800 dark:text-teal-200 cursor-pointer"
-              >
-                <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
-                <span>{isAr ? "الرجوع لطرق الدفع" : "Back to Payment Methods"}</span>
-              </Button>
-
-              <span className="rounded-full bg-teal-100 dark:bg-teal-950/80 px-2.5 py-0.5 text-xs font-extrabold text-teal-800 dark:text-cyan-300">
-                {isAr ? "المرحلة 2: التحقق البيومتري" : "Stage 2: Biometric Verification"}
-              </span>
-            </div>
-
-            <div className="text-center space-y-1">
-              <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                {isAr ? "التقاط صورة السيلفي لتأكيد العملية" : "Biometric Identity Verification"}
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400">
-                {isAr
-                  ? "وجّه وجهك داخل الإطار والتقط صورة مباشرة أو ارفع صورة لتأكيد أنك المالك الحقيقي."
-                  : "Position your face inside the frame and take a photo or upload to confirm ownership."}
-              </p>
-            </div>
-
-            {isSubmitting ? (
-              <div className="flex flex-col items-center justify-center gap-4 py-16">
-                <div className="w-12 h-12 rounded-full border-4 border-teal-500/30 border-t-cyan-400 animate-spin" />
-                <div className="text-center space-y-1">
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">
-                    {isAr ? "جارٍ تشفير ومطابقة صورة السيلفي..." : "Processing & verifying biometric photo..."}
-                  </p>
-                  <p className="text-xs text-teal-600 dark:text-cyan-400 font-mono">
-                    {accountId} • {provider.toUpperCase()}
-                  </p>
-                </div>
+            ) : !card ? (
+              <div className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
+                <p className="text-sm leading-relaxed">{t.noCards}</p>
+                <Button asChild>
+                  <Link href="/edahabia">{t.setup}</Link>
+                </Button>
               </div>
             ) : (
-              <SelfieCamera
-                onCapture={handleSelfieCapture}
-                onCancel={() => setStep("details")}
+              <form
+                className="space-y-3.5"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void startCheckout()
+                }}
+              >
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="grid gap-1.5 text-xs font-semibold">
+                    <span className="inline-flex items-center gap-1.5">
+                      <User className="size-3.5 text-primary" />
+                      {t.customerName}
+                    </span>
+                    <input
+                      type="text"
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      placeholder={t.customerPlaceholder}
+                      className="w-full rounded-lg border bg-background px-3 py-2 text-base sm:text-sm focus-visible:outline-2 focus-visible:outline-primary"
+                    />
+                  </label>
+
+                  <label className="grid gap-1.5 text-xs font-semibold">
+                    <span className="inline-flex items-center gap-1.5">
+                      <MapPin className="size-3.5 text-primary" />
+                      {t.wilayaLabel}
+                    </span>
+                    <select
+                      value={wilaya}
+                      onChange={(e) => setWilaya(e.target.value)}
+                      className="w-full rounded-lg border bg-background px-3 py-2 text-base sm:text-sm focus-visible:outline-2 focus-visible:outline-primary"
+                    >
+                      {WILAYAS_AR.map((w) => (
+                        <option key={w} value={w}>
+                          {w}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+
+                <label className="grid gap-1.5 text-xs font-semibold">
+                  <span className="inline-flex items-center gap-1.5">
+                    <CreditCard className="size-3.5 text-primary" aria-hidden="true" />
+                    {t.method}
+                  </span>
+                  <select
+                    value={card.id}
+                    disabled={action.busy}
+                    onChange={(event) => {
+                      setPicked(event.target.value)
+                      action.clear()
+                    }}
+                    className="block w-full min-w-0 rounded-lg border bg-background p-2.5 text-base sm:text-sm focus-visible:outline-2 focus-visible:outline-primary"
+                  >
+                    {enrolled.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.label} · {item.rail === 'edahabia' ? '6280 ••••' : '••••'} {item.last4}
+                        {item.emailMasked ? ` (${item.emailMasked})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <Button
+                  type="submit"
+                  size="lg"
+                  disabled={action.busy}
+                  className="w-full min-h-12 text-sm font-bold"
+                >
+                  <ShoppingBag className="size-4 me-2" />
+                  {action.busy
+                    ? t.opening
+                    : `${t.payBtn} — ${formatDzd(displayAmount, locale)}`}
+                </Button>
+              </form>
+            )}
+          </section>
+        )}
+
+        {/* STEP 2: Automatic Biometric Card Protection Gate */}
+        {phase.kind === 'scan' && (
+          <div className="space-y-3">
+            <p className="flex items-start gap-2 rounded-xl border border-teal-500/30 bg-teal-500/10 p-3 text-xs leading-relaxed text-foreground">
+              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-teal-600" />
+              <span>{t.shieldBanner}</span>
+            </p>
+            <CaptureStep
+              key={phase.session.id}
+              session={phase.session}
+              isAr={isAr}
+              busy={action.busy}
+              pending={pending}
+              onCheck={checkFace}
+            />
+          </div>
+        )}
+
+        {/* Retry Gray Zone */}
+        {phase.kind === 'retry' && (
+          <section className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
+            <p role="status" className="text-sm leading-relaxed">
+              {t.retry}
+            </p>
+            <Button type="button" disabled={action.busy} onClick={() => void startCheckout(phase.retryOf)}>
+              {action.busy ? t.opening : t.rescan}
+            </Button>
+          </section>
+        )}
+
+        {/* Blocked / Face Mismatch */}
+        {phase.kind === 'blocked' && (
+          <section
+            role="alert"
+            className="space-y-2 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-destructive"
+          >
+            <p className="flex items-center gap-2 text-sm font-extrabold">
+              <ShieldAlert className="size-5 shrink-0" />
+              {t.blockedTitle}
+            </p>
+            <p className="text-xs leading-relaxed">{t.blocked}</p>
+          </section>
+        )}
+
+        {/* STEP 3: Email OTP Verification */}
+        {phase.kind === 'otp' && (
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void confirmOtp()
+            }}
+          >
+            {inboxInfo?.provider === 'not_configured' ? (
+              <div className="space-y-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs leading-relaxed">
+                <p role="alert" className="flex items-start gap-2 font-bold text-amber-800 dark:text-amber-300">
+                  <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <span>{t.gatewayMissing}</span>
+                </p>
+                <p className="text-foreground/80">{t.gatewayHint}</p>
+                <Button asChild size="sm" className="w-full font-bold">
+                  <Link href="/vault">
+                    <ExternalLink className="me-1.5 size-3.5" />
+                    {t.connectGmailBtn}
+                  </Link>
+                </Button>
+              </div>
+            ) : inboxInfo?.provider === 'delivery_failed' ? (
+              <div className="space-y-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs leading-relaxed">
+                <p role="alert" className="flex items-start gap-2 font-bold text-rose-700 dark:text-rose-300">
+                  <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  <span>{inboxInfo.deliveryError || t.gatewayMissing}</span>
+                </p>
+                <Button asChild size="sm" variant="outline" className="w-full font-bold">
+                  <Link href="/vault">
+                    <ExternalLink className="me-1.5 size-3.5" />
+                    {t.connectGmailBtn}
+                  </Link>
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs leading-relaxed">
+                <p role="status" className="flex items-start gap-2 font-bold text-foreground">
+                  <Mail className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-hidden="true" />
+                  <span>
+                    {!ttl
+                      ? t.expired
+                      : inboxInfo?.emailMasked || card?.emailMasked
+                      ? `${t.sentDirect} ${inboxInfo?.emailMasked || card?.emailMasked}`
+                      : t.sentDemo}
+                  </span>
+                </p>
+                {ttl > 0 && (
+                  <p className="ps-6 text-[11px] leading-relaxed text-foreground/75">{t.sentCheckInbox}</p>
+                )}
+              </div>
+            )}
+
+            <label className="grid gap-2 text-sm font-semibold">
+              {t.code}
+              <input
+                value={code}
+                onChange={(event) => {
+                  setCode(
+                    event.target.value
+                      .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (c) =>
+                        String(c.charCodeAt(0) - (c < '\u06f0' ? 0x660 : 0x6f0))
+                      )
+                      .replace(/\D/g, '')
+                      .slice(0, 6)
+                  )
+                  action.clear()
+                }}
+                dir="ltr"
+                name="one-time-code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="000000"
+                disabled={!ttl || action.busy || action.issue === 'OTP_UNAVAILABLE'}
+                className="w-full rounded-xl border bg-background p-3 text-center font-mono text-lg font-bold tracking-[0.35em] focus-visible:outline-2 focus-visible:outline-primary"
               />
-            )}
-          </div>
-        )}
-
-        {/* ====================================================================
-            STEP 3: PENDING APPROVAL & ANTI-PHISHING CODE DISPLAY
-        ==================================================================== */}
-        {step === "pending" && (
-          <div className="text-center py-4 space-y-5">
-            <div className="mx-auto w-20 h-20 rounded-full bg-amber-100 dark:bg-amber-950/70 border-2 border-amber-400 flex items-center justify-center shadow-lg">
-              <Clock className="w-10 h-10 text-amber-600 dark:text-amber-400 animate-pulse" />
-            </div>
-
-            <div className="space-y-1.5">
-              <h3 className="text-xl font-extrabold text-slate-900 dark:text-white">
-                {isAr ? "في انتظار تأكيد صاحب الحساب" : "Awaiting Account Owner Verification"}
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
-                {isAr
-                  ? "تم إرسال إشعار فوري إلى صاحب الحساب مع صورتك الملتقطة وكود مكافحة الاحتيال لتأكيد العملية."
-                  : "Verification dispatch sent to account owner with your selfie & anti-phishing code."}
-              </p>
-            </div>
-
-            {antiPhishingCode && (
-              <div className="rounded-2xl border-2 border-teal-400/80 bg-teal-50/90 dark:bg-[#071c26] p-4 text-center space-y-1.5 shadow-sm">
-                <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-teal-800 dark:text-teal-200">
-                  <Shield className="w-4 h-4 text-teal-600 dark:text-cyan-400" />
-                  <span>{isAr ? "كود مكافحة الاحتيال الخاص بك:" : "Your Anti-Phishing Code:"}</span>
-                </div>
-                <p className="font-mono text-3xl font-black text-teal-900 dark:text-cyan-300 tracking-wider">
-                  {antiPhishingCode}
-                </p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {isAr
-                    ? "يظهر هذا الكود لصاحب الحساب لضمان عدم وجود وسيط احتيالي"
-                    : "The owner verifies this code in the official notification"}
-                </p>
-              </div>
-            )}
-
-            <div className="bg-slate-100 dark:bg-slate-900/80 p-3 rounded-xl text-xs font-mono flex items-center justify-between gap-2 text-slate-600 dark:text-slate-400">
-              <span>{isAr ? "رقم المرجع:" : "Reference ID:"}</span>
-              <span dir="ltr" className="truncate max-w-[280px] tabular-nums">{transactionId}</span>
-            </div>
-
-            {/* Quick Demo Approval Button so reviewer can see full approved state */}
-            <div className="pt-2 flex flex-col sm:flex-row gap-2">
-              <Button
-                type="button"
-                onClick={handleSimulateInstantApproval}
-                className="flex-1 min-h-[44px] rounded-xl anti-banding-teal text-white font-bold text-xs cursor-pointer"
-              >
-                <Sparkles className="w-4 h-4 me-1.5" />
-                <span>
-                  {isAr
-                    ? "محاكاة موافقة صاحب الحساب فوراً"
-                    : "Simulate Owner Approval Now"}
-                </span>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={onClose}
-                className="min-h-[44px] rounded-xl text-xs cursor-pointer"
-              >
-                {isAr ? "إغلاق والمتابعة لاحقاً" : "Close & Continue Later"}
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {/* ====================================================================
-            STEP 4: APPROVED SUCCESS STAGE WITH CRYPTOGRAPHIC SEAL RECEIPT
-        ==================================================================== */}
-        {step === "approved" && (
-          <div className="text-center py-5 space-y-5">
-            <div className="mx-auto w-20 h-20 rounded-full bg-emerald-100 dark:bg-emerald-950/80 border-2 border-emerald-500 flex items-center justify-center shadow-lg">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                aria-hidden="true"
-                className="w-10 h-10 text-emerald-600 dark:text-emerald-400"
-              >
-                <path
-                  d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="m8.5 12.2 2.4 2.4 4.6-4.8"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="seal-check-draw"
-                />
-              </svg>
-            </div>
-
-            <div className="space-y-1">
-              <h3 className="text-2xl font-extrabold text-slate-900 dark:text-white">
-                {isAr ? "تم اعتماد الدفع بنجاح" : "Payment Approved and Completed"}
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400">
-                {isAr
-                  ? "تم التحقق من مطابقة السيلفي وكود الحماية بنجاح من طرف صاحب الحساب."
-                  : "The account owner has verified your selfie and approved the transaction."}
-              </p>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-teal-50/80 dark:bg-slate-900/80 border border-teal-500/20 text-center space-y-3">
-              <div className="space-y-1">
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {isAr ? "المبلغ المدفوع بالدينار الجزائري:" : "Total Paid:"}
-                </p>
-                <p className="text-3xl font-black text-teal-800 dark:text-cyan-300 tabular-nums">
-                  {formatDzd(product.price, locale)}
-                </p>
-              </div>
-
-              {/* Cryptographic Authorization Receipt */}
-              <div className="rounded-xl border border-[#cbe8e5] dark:border-[#133c48] bg-white/95 dark:bg-[#061820] p-3 text-xs space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#47656b] dark:text-[#94b8be] font-medium">
-                    {isAr ? "وسيلة الدفع الموثقة:" : "Verified Rail:"}
-                  </span>
-                  <span className="font-bold text-[#0b1e23] dark:text-[#ecfeff] tabular-nums">
-                    {(() => {
-                      const opt = PAYMENT_OPTIONS.find((o) => o.id === provider);
-                      return opt ? (isAr ? opt.titleAr : opt.titleEn) : provider.toUpperCase();
-                    })()}{" "}
-                    • <span dir="ltr" className="font-mono">{accountId}</span>
-                  </span>
-                </div>
-                {antiPhishingCode && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[#47656b] dark:text-[#94b8be] font-medium">
-                      {isAr ? "ختم مكافحة التصيد:" : "Anti-Phishing Seal:"}
-                    </span>
-                    <span dir="ltr" className="font-mono font-bold text-teal-700 dark:text-[#22d3ee] tabular-nums">
-                      [{antiPhishingCode}]
-                    </span>
-                  </div>
-                )}
-                {transactionId && (
-                  <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#cbe8e5]/70 dark:border-[#133c48]">
-                    <span dir="ltr" className="font-mono text-xs text-[#47656b] dark:text-[#94b8be] truncate tabular-nums">
-                      REF: {transactionId}
-                    </span>
-                    <div className="flex items-center gap-1.5 shrink-0 no-print">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (typeof navigator !== "undefined" && navigator.clipboard) {
-                            navigator.clipboard.writeText(transactionId);
-                            setCopiedReceipt(true);
-                            window.setTimeout(() => setCopiedReceipt(false), 2000);
-                          }
-                        }}
-                        className="inline-flex min-h-[44px] sm:min-h-[38px] shrink-0 items-center gap-1 rounded-lg border border-[#cbe8e5] dark:border-[#133c48] bg-[#f4fbfa] dark:bg-[#0b2630] px-2.5 py-1 text-xs font-bold text-[#0d9488] dark:text-[#22d3ee] hover:border-[#0d9488] transition-colors cursor-pointer"
-                      >
-                        {copiedReceipt ? (
-                          <>
-                            <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                            <span>{isAr ? "تم النسخ" : "Copied"}</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3.5 h-3.5" />
-                            <span>{isAr ? "نسخ الإيصال" : "Copy Ref"}</span>
-                          </>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (typeof window !== "undefined") window.print();
-                        }}
-                        aria-label={isAr ? "طباعة الإيصال" : "Print Receipt"}
-                        className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] shrink-0 items-center justify-center rounded-lg border border-[#cbe8e5] dark:border-[#133c48] bg-[#f4fbfa] dark:bg-[#0b2630] px-2 text-xs font-bold text-[#0b1e23] dark:text-[#ecfeff] hover:border-[#0d9488] transition-colors cursor-pointer"
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
+            </label>
 
             <Button
-              type="button"
-              onClick={onClose}
-              className="w-full min-h-[48px] rounded-2xl anti-banding-teal font-extrabold text-white text-sm cursor-pointer"
+              type="submit"
+              size="lg"
+              className="w-full min-h-12 font-bold"
+              disabled={action.busy || !ttl || code.length !== 6 || action.issue === 'OTP_UNAVAILABLE'}
             >
-              {isAr ? "متابعة التسوق في المتجر" : "Continue Shopping"}
+              {action.busy ? t.checking : t.next}
             </Button>
-          </div>
+          </form>
         )}
 
-        {/* ====================================================================
-            STEP 5: REJECTED / ERROR STAGE
-        ==================================================================== */}
-        {(step === "rejected" || step === "error") && (
-          <div className="text-center py-6 space-y-5">
-            <div className="mx-auto w-20 h-20 rounded-full bg-rose-100 dark:bg-rose-950/80 border-2 border-rose-500 flex items-center justify-center shadow-lg">
-              <XCircle className="w-10 h-10 text-rose-600 dark:text-rose-400" />
+        {/* STEP 4: Order Confirmed Receipt */}
+        {phase.kind === 'verified' && (
+          <section
+            role="status"
+            className="space-y-3 rounded-xl border border-emerald-600/30 bg-emerald-500/10 p-4"
+          >
+            <p className="flex items-center gap-2 text-base font-extrabold text-emerald-700 dark:text-emerald-300">
+              <CheckCircle2 className="size-5 shrink-0" aria-hidden="true" />
+              {t.approved}
+            </p>
+            <p className="text-xs leading-relaxed text-foreground/85">{t.receiptSub}</p>
+            <div className="space-y-1 rounded-lg bg-background/70 p-3 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-muted-foreground">{t.recipient}:</span>
+                <span className="font-bold">
+                  {customerName} ({wilaya})
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-muted-foreground">{t.ref}:</span>
+                <bdi dir="ltr" className="break-all font-mono font-bold">
+                  {phase.receipt.receipt}
+                </bdi>
+              </div>
             </div>
-
-            <div className="space-y-1.5">
-              <h3 className="text-xl font-extrabold text-slate-900 dark:text-white">
-                {step === "rejected"
-                  ? isAr
-                    ? "تم رفض العملية من صاحب الحساب"
-                    : "Transaction Declined by Account Owner"
-                  : isAr
-                  ? "تعذر إتمام طلب الدفع"
-                  : "Unable to Complete Payment Request"}
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 max-w-md mx-auto leading-relaxed">
-                {step === "rejected"
-                  ? isAr
-                    ? "لم يوافق مالك الحساب على هذه المعاملة، ولم يتم خصم أي مبلغ من رصيدك."
-                    : "The account owner declined this request. No funds were charged to your account."
-                  : error ||
-                    (isAr
-                      ? "تأكد من صحة رقم الحساب أو اختر أحد الحسابات التجريبية المعتمدة (مثل 6280••••4821)."
-                      : "Verify the account ID or select one of the registered demo accounts (such as 6280••••4821).")}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                onClick={() => setStep("details")}
-                className="flex-1 min-h-[44px] rounded-xl anti-banding-teal font-bold text-white text-xs cursor-pointer"
-              >
-                {isAr ? "تعديل بيانات الدفع والمحاولة مجدداً" : "Edit Payment Details & Retry"}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={onClose}
-                className="min-h-[44px] rounded-xl text-xs cursor-pointer"
-              >
-                {isAr ? "إغلاق النافذة" : "Close Window"}
-              </Button>
-            </div>
-          </div>
+            <Button type="button" className="w-full" onClick={onClose}>
+              {t.close}
+            </Button>
+          </section>
         )}
-      </m.div>
-    </m.div>
-  );
+
+        {action.issue && (
+          <p role="alert" className="text-sm font-semibold text-destructive">
+            {issueText(action.issue, isAr)}
+          </p>
+        )}
+
+        {phase.kind !== 'choose' && phase.kind !== 'verified' && (
+          <Button
+            variant="ghost"
+            type="button"
+            className="justify-self-start"
+            disabled={action.busy}
+            onClick={restart}
+          >
+            {t.restart}
+          </Button>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
 }

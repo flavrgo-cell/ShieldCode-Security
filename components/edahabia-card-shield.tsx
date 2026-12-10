@@ -1,24 +1,29 @@
-"use client";
+'use client'
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import {
-  CreditCard,
-  ShieldCheck,
-  ShieldAlert,
-  Smartphone,
-  Lock,
-  Trash2,
+  Building2,
+  Calendar,
   CheckCircle2,
-  AlertTriangle,
-  ExternalLink,
-  RefreshCw,
+  CreditCard,
+  History,
+  KeyRound,
+  Lock,
+  Mail,
+  ScanFace,
+  ShieldCheck,
+  ShoppingBag,
+  Smartphone,
   Sparkles,
-  PlusCircle,
-} from "lucide-react";
-import { toast } from "sonner";
-import { RealisticEdahabiaCard } from "@/components/realistic-edahabia-card";
-import { useI18n } from "@/lib/i18n";
+  User,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { RealisticEdahabiaCard } from '@/components/realistic-edahabia-card'
+import { useI18n } from '@/lib/i18n'
+import { formatDzd } from '@/lib/currency'
+import { STORE_MERCHANT } from '@/lib/store-products'
 import {
   formatEdahabiaPreview,
   generateDemoEdahabiaNumber,
@@ -26,858 +31,1012 @@ import {
   normalizeDigits,
   validateEdahabiaInput,
   type EdahabiaInputMode,
-} from "@/lib/edahabia";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+} from '@/lib/edahabia'
 import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { cn } from "@/lib/utils";
+  BIO_API,
+  BioIssue,
+  bioFetch,
+  issueText,
+  useBioAction,
+  useCards,
+  type Card,
+  type CaptureSession,
+  type HistoryResult,
+  type ScanResult,
+} from '@/lib/biometrics/client'
+import { CaptureStep } from './biometric-capture-step'
 
-export interface ProtectedEdahabiaCardDto {
-  id: string;
-  institution_name: string;
-  card_label: string;
-  holder_name: string;
-  bin_prefix: string;
-  last4: string;
-  masked_pan: string;
-  phone_masked: string;
-  operator: string;
-  secret_word: string;
-  protect_sms_links: boolean;
-  is_active: boolean;
-  created_at: string;
+const copy = {
+  ar: {
+    badge: 'بريد الجزائر • الذهبية & CIB SATIM',
+    title: 'درع البطاقة الذهبية و CIB بالتحقق البيومتري',
+    intro:
+      'تحقق من ملكية بطاقتك بنفس معايير بريد الجزائر (BaridiMob / ECCP) ثم اربطها ببصمة وجهك الحية (Face ID) لمنع إصدار أي رمز OTP لأي شخص غيرك.',
+    active: 'محصّنة ببصمة الوجه',
+    inactive: 'غير محصّنة بعد',
+    loading: 'جارٍ تحميل بطاقاتك…',
+    empty: 'لا توجد بطاقات متاحة حالياً.',
+    signIn: 'تسجيل الدخول',
+    update: 'تحديث القائمة',
+    openStore: 'تجربة الدفع في المتجر',
+    setup: 'تحصين هذه البطاقة',
+    setupSelected: 'قيد التحصين',
+    step1: '1. بيانات البطاقة والهوية',
+    step2: '2. مسح الوجه الحي (Face ID)',
+    step3: '3. البطاقة محصّنة',
+    holderLabel: 'الاسم الكامل لحامل البطاقة (كما هو مطبوع على البطاقة)',
+    holderPlaceholder: 'مثال: هشام بن شيخ',
+    modeFull: 'رقم البطاقة الكامل (16 رقماً)',
+    modeLast4: 'آخر 4 أرقام فقط',
+    panFullLabel: 'رقم البطاقة (16 رقماً — يبدأ بـ 6280 للذهبية)',
+    panLast4Label: 'آخر 4 أرقام من البطاقة',
+    genDemoBtn: 'رقم تجريبي صالح',
+    expiryLabel: 'تاريخ انتهاء الصلاحية (MM/YY)',
+    expiryPlaceholder: '09/28',
+    ccpLabel: 'رقم الحساب البريدي الجاري (CCP)',
+    ccpKeyLabel: 'المفتاح',
+    ribLabel: 'رقم الحساب البنكي (آخر 8 أرقام)',
+    phoneLabel: 'رقم الهاتف الجزائري المرتبط بالبطاقة (+213)',
+    phonePlaceholder: '0661234567 أو +213661234567',
+    emailLabel: 'البريد الإلكتروني الرسمي (لاستلام رموز OTP وتنبيهات الحماية)',
+    emailPlaceholder: 'yourname@gmail.com',
+    sealLabel: 'ختم الأمان الشخصي لمكافحة التصيد (Anti-Phishing)',
+    sealPlaceholder: 'مثال: ShieldDZ أو Algeria34',
+    sealHint: 'عبارة سرية من 4 إلى 32 حرفاً تظهر في كل إيميل OTP حقيقي لتتأكد أنه غير مزوّر.',
+    pciNotice:
+      'معيار الأمان PCI-DSS Zero-Exposure: يتم التحقق من رقم البطاقة وتاريخ الصلاحية محلياً فقط، ولا يُحفظ أبداً الرقم الكامل ولا CVV2 ولا PIN — يُحفظ فقط آخر 4 أرقام + متجه الوجه المشفر AES-256.',
+    consent:
+      'أوافق وفق القانون 18-07 على تشفير بصمة وجهي (متجه رياضي مشفر دون حفظ صور) لربطها ببطاقتي ومنع إصدار أي رمز OTP إلا بعد مطابقة وجهي الحي.',
+    begin: 'المتابعة لتسجيل بصمة الوجه (Face ID)',
+    busy: 'جارٍ تجهيز بوابة التحقق البيومتري…',
+    faceStepTitle: 'الخطوة 2: تسجيل بصمة الوجه الحي (Face ID)',
+    faceStepSub: 'بعد إكمال المسح الحي ثلاثي الأبعاد سيتم قفل البطاقة وربطها حصراً بوجهك وبريدك.',
+    backToForm: 'العودة لتعديل بيانات البطاقة',
+    success: 'تم تحصين البطاقة بنجاح وربطها ببصمة وجهك الحية وبريدك الإلكتروني!',
+    denied: 'لم ينجح التحقق الحي للوجه. لم يتم حفظ أي بصمة، يمكنك المحاولة مجدداً.',
+    audit: 'سجل التحقق البيومتري للمعاملات',
+    emptyAudit: 'لا توجد محاولات تحقق حديثة بعد.',
+    verifiedLife: 'اجتاز فحص الحيوية',
+    luhnOk: 'رقم ذهبية صحيح (BIN 6280 + Luhn)',
+    cibOk: 'صيغة بطاقة CIB صحيحة (16 رقماً)',
+    expiryErr: 'أدخل تاريخ صلاحية صحيحاً بصيغة MM/YY (مثال: 09/28).',
+  },
+  en: {
+    badge: 'Algérie Poste • Edahabia & CIB SATIM',
+    title: 'Biometric Card Shield (Edahabia & CIB)',
+    intro:
+      'Verify card ownership with Algérie Poste (BaridiMob / ECCP) standards, then lock your card with live 3D Face ID so no payment OTP can ever be issued without your face.',
+    active: 'Face ID Shielded',
+    inactive: 'Shield Not Active',
+    loading: 'Loading your cards…',
+    empty: 'No cards available.',
+    signIn: 'Sign in',
+    update: 'Refresh cards',
+    openStore: 'Test Payment in Store',
+    setup: 'Shield This Card',
+    setupSelected: 'Configuring',
+    step1: '1. Card & Owner Identity',
+    step2: '2. Live 3D Face ID',
+    step3: '3. Card Shielded',
+    holderLabel: 'Cardholder Full Name (as printed on card)',
+    holderPlaceholder: 'e.g. Hichem Benchikh',
+    modeFull: 'Full 16-Digit Card Number',
+    modeLast4: 'Last 4 Digits Only',
+    panFullLabel: 'Card Number (16 digits — starts with 6280 for Edahabia)',
+    panLast4Label: 'Last 4 Card Digits',
+    genDemoBtn: 'Valid Sample',
+    expiryLabel: 'Expiry Date (MM/YY)',
+    expiryPlaceholder: '09/28',
+    ccpLabel: 'Algérie Poste CCP Account',
+    ccpKeyLabel: 'Key',
+    ribLabel: 'Bank Account Ref (last 8 digits)',
+    phoneLabel: 'Linked Algerian Mobile (+213)',
+    phonePlaceholder: '0661234567 or +213661234567',
+    emailLabel: 'Official Email (for OTP codes & breach alerts)',
+    emailPlaceholder: 'yourname@gmail.com',
+    sealLabel: 'Personal Anti-Phishing Seal',
+    sealPlaceholder: 'e.g. ShieldDZ',
+    sealHint: '4 to 32 characters stamped inside every genuine OTP email so you spot phishing immediately.',
+    pciNotice:
+      'PCI-DSS Zero-Exposure: Full card number and expiry are validated locally in your browser and NEVER transmitted or stored. Only masked last 4 digits and AES-256 face vectors are kept.',
+    consent:
+      'I consent to encrypted biometric vector processing (no photos stored) to bind this card to my live face and gate all future OTP codes.',
+    begin: 'Continue to Live Face ID Scan',
+    busy: 'Preparing biometric scanner…',
+    faceStepTitle: 'Step 2: Live 3D Face ID Enrollment',
+    faceStepSub: 'Complete the live face scan to lock this card exclusively to your biometric profile.',
+    backToForm: 'Edit Card Details',
+    success: 'Card successfully shielded with your live Face ID profile and official email!',
+    denied: 'Live face verification did not pass. No biometric profile was saved.',
+    audit: 'Biometric Verification Audit Log',
+    emptyAudit: 'No recent verification attempts yet.',
+    verifiedLife: 'Liveness passed',
+    luhnOk: 'Valid Edahabia card (BIN 6280 + Luhn)',
+    cibOk: 'Valid 16-digit CIB format',
+    expiryErr: 'Enter a valid future expiry as MM/YY (e.g. 09/28).',
+  },
+} as const
+
+const auditLabels = {
+  reserved: ['قيد تجهيز الجلسة', 'Starting'],
+  capture: ['في انتظار المسح', 'Waiting for scan'],
+  checking: ['قيد التحقق', 'Checking'],
+  biometric_failed: ['رُفضت — وجه غير مطابق', 'Declined — mismatch'],
+  retry: ['يتطلب إعادة المسح', 'Rescan requested'],
+  enrolled: ['تم تسجيل الوجه', 'Face enrolled'],
+  delivery_pending: ['جارٍ إرسال الرمز', 'Sending OTP'],
+  otp_sent: ['أُرسل رمز OTP', 'OTP dispatched'],
+  otp_checking: ['جارٍ التحقق من الرمز', 'Checking OTP'],
+  verified: ['معاملة معتمدة', 'Verified'],
+  locked: ['مقفلة أمنياً', 'Locked'],
+  unavailable: ['غير متاحة', 'Unavailable'],
+  expired: ['منتهية الصلاحية', 'Expired'],
+} as const
+
+function formatSpaced16(raw: string): string {
+  return normalizeDigits(raw)
+    .slice(0, 16)
+    .replace(/(.{4})/g, '$1 ')
+    .trim()
 }
 
-export const EdahabiaCardShield = React.memo(function EdahabiaCardShield() {
-  const { locale, dir } = useI18n();
-  const isAr = locale === "ar";
+function formatExpiry(raw: string): string {
+  const d = normalizeDigits(raw).slice(0, 4)
+  if (d.length <= 2) return d
+  return `${d.slice(0, 2)}/${d.slice(2)}`
+}
 
-  const [cards, setCards] = useState<ProtectedEdahabiaCardDto[]>([]);
-  const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
-  const [loadingList, setLoadingList] = useState(true);
-  const [hasLoadError, setHasLoadError] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const loadAbortRef = useRef<AbortController | null>(null);
+function isValidExpiry(exp: string): boolean {
+  const m = exp.match(/^(\d{2})\/(\d{2})$/)
+  if (!m) return false
+  const month = Number(m[1])
+  const year = 2000 + Number(m[2])
+  if (month < 1 || month > 12) return false
+  return year >= 2026 && year <= 2036
+}
 
-  const loadError = hasLoadError
-    ? isAr
-      ? "تعذر تحميل قائمة البطاقات المحمية. تحقق من الاتصال وأعد المحاولة."
-      : "Could not load protected Edahabia cards. Check your connection and retry."
-    : null;
+function maskCcp(acct: string, key: string): string | undefined {
+  const a = normalizeDigits(acct)
+  const k = normalizeDigits(key)
+  if (a.length < 4) return undefined
+  const head = a.slice(0, 3)
+  const tail = a.slice(-2)
+  return k ? `${head}••••${tail} / ${k}` : `${head}••••${tail}`
+}
 
-  // Add Card Form State
-  const [mode, setMode] = useState<EdahabiaInputMode>("last4");
-  const [cardInput, setCardInput] = useState("4821");
-  const [cardLabel, setCardLabel] = useState(
-    isAr ? "بطاقتي الذهبية الشخصية" : "My Personal Edahabia"
-  );
-  const [holderName, setHolderName] = useState("البشير الإبراهيمي");
-  const [phoneInput, setPhoneInput] = useState("+213550123456");
-  const [secretWord, setSecretWord] = useState("Bachir34");
-  const [protectSmsLinks, setProtectSmsLinks] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [sealPulseKey, setSealPulseKey] = useState(0);
+function Enrollment({
+  card,
+  isAr,
+  demo,
+  onDone,
+}: {
+  card: Card
+  isAr: boolean
+  demo: boolean
+  onDone: () => void
+}) {
+  const t = isAr ? copy.ar : copy.en
+  const action = useBioAction()
+  const isEdahabia = card.rail === 'edahabia'
 
-  const loadCards = useCallback(
-    async (externalSignal?: AbortSignal) => {
-      loadAbortRef.current?.abort();
-      const controller = new AbortController();
-      loadAbortRef.current = controller;
+  const [holderName, setHolderName] = useState('')
+  const [panMode, setPanMode] = useState<EdahabiaInputMode>('full16')
+  const [panInput, setPanInput] = useState('')
+  const [expiry, setExpiry] = useState('')
+  const [ccpNumber, setCcpNumber] = useState('')
+  const [ccpKey, setCcpKey] = useState('')
+  const [phoneInput, setPhoneInput] = useState('')
+  const [ownerEmail, setOwnerEmail] = useState('')
+  const [seal, setSeal] = useState('')
+  const [consent, setConsent] = useState(false)
 
-      const onExternalAbort = () => controller.abort();
-      if (externalSignal) {
-        if (externalSignal.aborted) {
-          controller.abort();
-          return;
-        }
-        externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  const [session, setSession] = useState<CaptureSession | null>(null)
+  const [pending, setPending] = useState(false)
+  const [denied, setDenied] = useState(false)
+  const [pulseKey, setPulseKey] = useState(0)
+
+  // Real-time banking validations
+  const cleanHolder = holderName.trim()
+  const validHolder = cleanHolder.length >= 3
+
+  const rawPanDigits = normalizeDigits(panInput)
+  const edahabiaCheck = isEdahabia
+    ? validateEdahabiaInput(panMode, panInput)
+    : panMode === 'last4'
+    ? {
+        valid: rawPanDigits.length === 4,
+        last4: rawPanDigits.slice(-4),
+        maskedPan: `5022 •••• •••• ${rawPanDigits.padEnd(4, '•')}`,
+        luhnValid: null,
+        errorAr: 'أدخل آخر 4 أرقام من بطاقة CIB.',
+        errorEn: 'Enter the last 4 digits of your CIB card.',
+      }
+    : {
+        valid: rawPanDigits.length === 16,
+        last4: rawPanDigits.slice(-4),
+        maskedPan: `${rawPanDigits.slice(0, 4).padEnd(4, '•')} •••• •••• ${rawPanDigits.slice(12).padEnd(4, '•')}`,
+        luhnValid: true,
+        errorAr: 'رقم بطاقة CIB يتكون من 16 رقماً.',
+        errorEn: 'CIB card number must be 16 digits.',
       }
 
-      setLoadingList(true);
-      setHasLoadError(false);
+  const validExpiry = isValidExpiry(expiry)
+  const ccpDigits = normalizeDigits(ccpNumber)
+  const ccpKeyDigits = normalizeDigits(ccpKey)
+  const validCcp = isEdahabia
+    ? ccpDigits.length >= 6 && ccpDigits.length <= 10 && ccpKeyDigits.length === 2
+    : ccpDigits.length >= 6 && ccpDigits.length <= 12
+
+  const dzPhone = normalizeAndValidateDzPhone(phoneInput)
+  const trimmedEmail = ownerEmail.trim()
+  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmedEmail)
+  const validSeal = /^[\p{L}\p{N} _.-]{4,32}$/u.test(seal.trim())
+
+  const canContinue =
+    validHolder &&
+    edahabiaCheck.valid &&
+    validExpiry &&
+    validCcp &&
+    dzPhone.valid &&
+    validEmail &&
+    validSeal &&
+    consent
+
+  const previewMaskedPan = isEdahabia
+    ? formatEdahabiaPreview(panMode, panInput)
+    : edahabiaCheck.maskedPan
+
+  function startFaceStep() {
+    if (!canContinue) return
+    return action.run(async (signal) => {
+      let targetCardId = card.id
       try {
-        const res = await fetch("/api/v1/cards/edahabia", {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        if (!res.ok) {
-          throw new Error(`HTTP_${res.status}`);
-        }
-        const data = await res.json();
-        if (!controller.signal.aborted && Array.isArray(data.cards)) {
-          setCards(data.cards);
-          setSelectedCardId((prev) => prev ?? data.cards[0]?.id ?? null);
-        }
+        const started = await bioFetch<CaptureSession>(`${BIO_API}/challenge`, signal, {
+          cardId: targetCardId,
+          consent: true,
+        })
+        if (started.state !== 'capture' || started.demo !== demo) throw new BioIssue('UNAVAILABLE')
+        setSession(started)
+        setDenied(false)
+        setPending(false)
+        return
       } catch (err) {
-        if ((err as Error)?.name === "AbortError" || controller.signal.aborted) {
-          return;
-        }
-        setHasLoadError(true);
-      } finally {
-        if (externalSignal) {
-          externalSignal.removeEventListener("abort", onExternalAbort);
-        }
-        if (!controller.signal.aborted) {
-          setLoadingList(false);
-        }
-      }
-    },
-    []
-  );
-
-  // Load initial cards from backend API
-  useEffect(() => {
-    const controller = new AbortController();
-    loadCards(controller.signal);
-    return () => {
-      controller.abort();
-      loadAbortRef.current?.abort();
-    };
-  }, [loadCards]);
-
-  const selectedCard = useMemo(
-    () => cards.find((c) => c.id === selectedCardId) ?? null,
-    [cards, selectedCardId]
-  );
-
-  // Live preview falls back cleanly to what the user is typing in the form
-  const liveValidation = useMemo(
-    () => validateEdahabiaInput(mode, cardInput),
-    [mode, cardInput]
-  );
-  const phoneValidation = useMemo(
-    () => normalizeAndValidateDzPhone(phoneInput),
-    [phoneInput]
-  );
-
-  const previewMaskedPan = useMemo(() => {
-    if (cardInput.trim()) {
-      return formatEdahabiaPreview(mode, cardInput);
-    }
-    return selectedCard?.masked_pan ?? "6280  ••••  ••••  4821";
-  }, [cardInput, mode, selectedCard]);
-
-  const previewLast4 = useMemo(() => {
-    if (liveValidation.valid) return liveValidation.last4;
-    const d = normalizeDigits(cardInput);
-    if (mode === "last4" && d.length > 0) return d.slice(0, 4).padEnd(4, "•");
-    if (mode === "full16" && d.length >= 13) return d.slice(12, 16).padEnd(4, "•");
-    return selectedCard?.last4 ?? "4821";
-  }, [liveValidation, cardInput, mode, selectedCard]);
-
-  const previewWord =
-    secretWord.trim() || selectedCard?.secret_word || "Bachir34";
-  const previewPhone = phoneValidation.valid
-    ? phoneValidation.masked
-    : selectedCard?.phone_masked ?? "+213 550 •• •• 56";
-  const previewHolder =
-    holderName.trim().toUpperCase() ||
-    selectedCard?.holder_name.toUpperCase() ||
-    "البشير الإبراهيمي";
-
-  const handleModeSwitch = (next: EdahabiaInputMode) => {
-    setMode(next);
-    setFormError(null);
-    setCardInput(next === "last4" ? "4821" : "6280 0014 8821 4824");
-  };
-
-  const handleCardInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const digits = normalizeDigits(e.target.value);
-    setFormError(null);
-    if (mode === "last4") {
-      setCardInput(digits.slice(0, 4));
-    } else {
-      const capped = digits.slice(0, 16);
-      setCardInput(capped.replace(/(.{4})/g, "$1 ").trim());
-    }
-  };
-
-  const handleFillDemoFull16 = () => {
-    setMode("full16");
-    setFormError(null);
-    setCardInput(generateDemoEdahabiaNumber());
-  };
-
-  const handleSubmitCard = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (submitting) return;
-    setFormError(null);
-
-    if (!liveValidation.valid) {
-      setFormError(isAr ? liveValidation.errorAr! : liveValidation.errorEn!);
-      return;
-    }
-    if (!phoneValidation.valid) {
-      setFormError(
-        isAr ? phoneValidation.errorAr! : phoneValidation.errorEn!
-      );
-      return;
-    }
-    if (secretWord.trim().length < 3) {
-      setFormError(
-        isAr
-          ? "يرجى إدخال كلمة سرية لا تقل عن 3 أحرف لحماية رسائل بطاقتك."
-          : "Please enter a secret word of at least 3 characters."
-      );
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const res = await fetch("/api/v1/cards/edahabia", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode,
-          card_input: normalizeDigits(cardInput),
-          card_label: cardLabel.trim(),
-          holder_name: holderName.trim(),
-          phone_number: phoneValidation.normalized,
-          secret_word: secretWord.trim(),
-          protect_sms_links: protectSmsLinks,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setFormError(data.message || "Validation failed");
-        return;
+        if (!(err instanceof BioIssue && err.code === 'CARD_NOT_AVAILABLE')) throw err
       }
 
-      const saved: ProtectedEdahabiaCardDto = data.card;
-      setCards((prev) => {
-        const filtered = prev.filter((c) => c.id !== saved.id);
-        return [saved, ...filtered];
-      });
-      setSelectedCardId(saved.id);
-      setSealPulseKey((k) => k + 1);
-      toast.success(
-        isAr
-          ? `تم ربط البطاقة الذهبية (•••• ${saved.last4}) وحمايتها بالرمز [${saved.secret_word}]`
-          : `Edahabia card (•••• ${saved.last4}) protected with [${saved.secret_word}]`
-      );
-    } catch {
-      setFormError(
-        isAr
-          ? "تعذر الاتصال بخادم الحماية حالياً."
-          : "Unable to reach protection server."
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
+      // Session rotated while filling the form: silently refresh cards & bind matching rail without losing typed fields
+      const fresh = await bioFetch<{ cards: Card[]; demo: boolean }>(`${BIO_API}/cards`, signal)
+      const replacement =
+        fresh.cards.find((c) => c.rail === card.rail && !c.enrolledAt) ??
+        fresh.cards.find((c) => !c.enrolledAt)
+      if (!replacement) throw new BioIssue('CARD_NOT_AVAILABLE')
+      targetCardId = replacement.id
 
-  const handleDeleteCard = async (id: string) => {
-    if (deletingId) return;
-    setDeletingId(id);
-    try {
-      const res = await fetch(`/api/v1/cards/edahabia?id=${encodeURIComponent(id)}`, {
-        method: "DELETE",
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => null);
-        toast.error(
-          data?.message ||
-            (isAr
-              ? "تعذر فك ارتباط البطاقة من الخادم."
-              : "Failed to unlink card from vault.")
-        );
-        return;
+      const started = await bioFetch<CaptureSession>(`${BIO_API}/challenge`, signal, {
+        cardId: targetCardId,
+        consent: true,
+      })
+      if (started.state !== 'capture' || started.demo !== demo) throw new BioIssue('UNAVAILABLE')
+      setSession(started)
+      setDenied(false)
+      setPending(false)
+    })
+  }
+
+  async function finishFaceStep(frames?: number[][]) {
+    if (!session || session.demo !== Boolean(frames)) return
+    return action.run(async (signal) => {
+      setPending(false)
+      const ccpMasked = maskCcp(ccpNumber, ccpKey)
+      const result = await bioFetch<ScanResult>(`${BIO_API}/enroll`, signal, {
+        token: session.token,
+        seal: seal.trim(),
+        ...(demo
+          ? {
+              frames,
+              email: trimmedEmail,
+              holderName: cleanHolder,
+              last4: edahabiaCheck.last4,
+              phoneMasked: dzPhone.masked,
+              ...(dzPhone.operator ? { operator: dzPhone.operator } : {}),
+              ...(ccpMasked ? { ccpMasked } : {}),
+            }
+          : {}),
+      })
+      if (result.state === 'pending') setPending(true)
+      else if (result.state === 'biometric_failed') {
+        setDenied(true)
+        setSession(null)
+      } else if (result.state === 'enrolled') {
+        setPulseKey((k) => k + 1)
+        onDone()
+      } else {
+        throw new BioIssue('UNAVAILABLE')
       }
-      setCards((prev) => {
-        const next = prev.filter((c) => c.id !== id);
-        if (selectedCardId === id) {
-          setSelectedCardId(next[0]?.id ?? null);
-        }
-        return next;
-      });
-      toast.info(
-        isAr ? "تم فك ارتباط البطاقة من القائمة." : "Card unlinked from vault."
-      );
-    } catch {
-      toast.error(
-        isAr
-          ? "تعذر الاتصال بالخادم لفك ارتباط البطاقة."
-          : "Network error while unlinking card."
-      );
-    } finally {
-      setDeletingId(null);
-    }
-  };
-
-  const handleSelectSavedCard = (card: ProtectedEdahabiaCardDto) => {
-    setSelectedCardId(card.id);
-    setMode("last4");
-    setCardInput(card.last4);
-    setSecretWord(card.secret_word);
-    setHolderName(card.holder_name);
-    setCardLabel(card.card_label);
-    setProtectSmsLinks(card.protect_sms_links);
-  };
+    })
+  }
 
   return (
-    <section
-      dir={dir}
-      className="w-full py-12 px-4 sm:px-6 border-t border-teal-500/15 dark:border-white/10"
-    >
-      <div className="mx-auto max-w-6xl space-y-8">
-        {/* ================================================================
-            HEADER & FRAUD WARNING CALLOUT
-        ================================================================ */}
-        <div className="rounded-3xl border border-[#cbe8e5] dark:border-[#133c48] bg-white/95 dark:bg-[#061820]/95 ring-1 ring-white/25 dark:ring-white/10 p-6 sm:p-8 shadow-retina-glass">
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-6 border-b border-[#cbe8e5] dark:border-[#133c48]">
-            <div className="space-y-2 max-w-3xl">
-              <div className="inline-flex items-center gap-2 rounded-full bg-teal-100 dark:bg-teal-950/80 px-3.5 py-1 text-xs font-extrabold text-teal-800 dark:text-teal-200">
-                <CreditCard className="w-4 h-4 text-teal-700 dark:text-cyan-400" />
-                <span>
-                  {isAr
-                    ? "حماية البطاقة البريدية الذهبية • بريد الجزائر (Edahabia Shield)"
-                    : "Algérie Poste Edahabia Card Anti-Phishing Shield"}
-                </span>
-              </div>
+    <section className="glass-panel rounded-3xl p-4 sm:p-6 space-y-6">
+      {/* 3-Step Visual Progress */}
+      <ol className="grid grid-cols-3 gap-2 text-center text-[11px] sm:text-xs">
+        {[t.step1, t.step2, t.step3].map((stepLabel, idx) => {
+          const activeIdx = session ? 1 : 0
+          return (
+            <li
+              key={stepLabel}
+              className={`border-t-2 pt-2 font-bold ${
+                idx < activeIdx
+                  ? 'border-emerald-500 text-emerald-600 dark:text-emerald-400'
+                  : idx === activeIdx
+                  ? 'border-primary text-foreground'
+                  : 'border-border text-muted-foreground'
+              }`}
+            >
+              {stepLabel}
+            </li>
+          )
+        })}
+      </ol>
 
-              <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0b1e23] dark:text-[#ecfeff]">
-                {isAr
-                  ? "أضف بطاقتك الذهبية واحمِها من رسائل النصب على الهاتف"
-                  : "Protect Your Edahabia Postal Card Against SMS Phishing"}
-              </h2>
+      {denied && (
+        <p
+          role="alert"
+          className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-3 text-xs font-bold text-destructive"
+        >
+          {t.denied}
+        </p>
+      )}
 
-              <p className="text-sm text-[#47656b] dark:text-[#94b8be] leading-relaxed">
-                {isAr
-                  ? "تُعد البطاقة البريدية الذهبية (Edahabia) الأكثر استهدافاً برسائل الاحتيال على الهواتف النقالة في الجزائر (مثل رسائل إيقاف البطاقة أو الروابط المزورة لبريدي موب). بربط بطاقتك هنا، تُختم كل رسالة رسمية من بريد الجزائر بكلمتك السرية وآخر 4 أرقام من بطاقتك لتكشف المحتالين فوراً."
-                  : "Algérie Poste's Edahabia card is the #1 target for mobile SMS phishing scams. Linking your card ensures every authentic SMS carries your personal Secret Word and masked card tail so spoofed messages fail immediately."}
-              </p>
-            </div>
+      {session ? (
+        <div className="space-y-4">
+          <div className="space-y-1">
+            <h2 className="flex items-center gap-2 text-base font-extrabold">
+              <ScanFace className="size-5 text-primary" aria-hidden="true" />
+              {t.faceStepTitle}
+            </h2>
+            <p className="text-xs text-muted-foreground">{t.faceStepSub}</p>
+          </div>
+          <CaptureStep
+            key={session.id}
+            session={session}
+            isAr={isAr}
+            busy={action.busy}
+            pending={pending}
+            onCheck={finishFaceStep}
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={action.busy}
+            onClick={() => {
+              action.clear()
+              setPending(false)
+              setSession(null)
+            }}
+          >
+            {t.backToForm}
+          </Button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Live Realistic Algérie Poste Card Visual */}
+          <div className="lg:col-span-5 lg:sticky lg:top-20 flex flex-col items-center gap-3">
+            <RealisticEdahabiaCard
+              maskedPan={previewMaskedPan}
+              holderName={cleanHolder || (isAr ? 'حامل البطاقة' : 'CARDHOLDER')}
+              phoneMasked={dzPhone.valid ? dzPhone.masked : '+213 ••• •• ••'}
+              secretWord={seal.trim() || 'ShieldDZ'}
+              last4={edahabiaCheck.last4 || '••••'}
+              protectSmsLinks={true}
+              isAr={isAr}
+              sealPulseKey={pulseKey}
+            />
 
-            {/* Zero-Exposure Privacy Guarantee */}
-            <div className="shrink-0 rounded-2xl border border-teal-300/70 dark:border-teal-700/70 bg-gradient-to-br from-teal-50 to-cyan-50 dark:from-teal-950/80 dark:to-[#09202b] p-4 max-w-xs space-y-1.5">
-              <div className="flex items-center gap-2 text-xs font-extrabold text-teal-800 dark:text-cyan-300">
-                <Lock className="w-4 h-4 text-teal-700 dark:text-cyan-400 shrink-0" />
-                <span>
-                  {isAr
-                    ? "خصوصية تامة: لا نطلب أسرار بطاقتك!"
-                    : "Zero-PIN & Zero-CVV2 Policy"}
-                </span>
-              </div>
-              <p className="text-xs text-teal-950 dark:text-teal-100 leading-relaxed font-medium">
-                {isAr
-                  ? "لا يُطلب أبداً إدخال رمز CVV2 أو الرقم السري PIN أو تاريخ الانتهاء. يكفي آخر 4 أرقام فقط أو إخفاء الرقم تلقائياً."
-                  : "We NEVER ask for your CVV2, PIN, or expiry date. Last 4 digits alone are enough to verify your SMS."}
-              </p>
+            <div className="w-full max-w-[445px] rounded-2xl border border-emerald-500/25 bg-emerald-500/8 p-3.5 text-[11px] leading-relaxed text-foreground/85 flex items-start gap-2.5">
+              <Lock className="size-4 shrink-0 text-emerald-600 mt-0.5" aria-hidden="true" />
+              <span>{t.pciNotice}</span>
             </div>
           </div>
 
-          {/* ================================================================
-              MAIN 2-COLUMN GRID
-          ================================================================ */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 pt-6 items-start">
-            {/* LEFT COLUMN: Add Card Form + Saved Cards List */}
-            <div className="lg:col-span-5 space-y-6">
-              <form
-                onSubmit={handleSubmitCard}
-                className="rounded-3xl border border-[#cbe8e5] dark:border-[#133c48] bg-gradient-to-b from-[#f4fbfa] to-white dark:from-[#0b2630]/80 dark:to-[#061820] p-5 sm:p-6 space-y-4 shadow-sm"
+          {/* Real Algérie Poste / SATIM Verification Form */}
+          <form
+            className="lg:col-span-7 space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void startFaceStep()
+            }}
+          >
+            {/* 1. Cardholder Name */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="bio-holder-name"
+                className="flex items-center gap-1.5 text-xs font-bold text-foreground"
               >
-                <div className="flex items-center justify-between">
-                  <h3 className="text-base font-extrabold text-[#0b1e23] dark:text-[#ecfeff] flex items-center gap-2">
-                    <PlusCircle className="w-5 h-5 text-teal-600 dark:text-cyan-400" />
-                    <span>
-                      {isAr
-                        ? "إضافة البطاقة البريدية الذهبية"
-                        : "Add Edahabia Postal Card"}
-                    </span>
-                  </h3>
-                  <span className="rounded-lg bg-amber-100 dark:bg-amber-950/60 border border-amber-300/70 dark:border-amber-500/40 px-2 py-0.5 font-mono text-xs font-bold text-amber-900 dark:text-amber-200">
-                    BIN 6280
-                  </span>
-                </div>
+                <User className="size-3.5 text-primary" />
+                <span>{t.holderLabel}</span>
+              </label>
+              <Input
+                id="bio-holder-name"
+                type="text"
+                required
+                value={holderName}
+                onChange={(e) => {
+                  setHolderName(e.target.value)
+                  action.clear()
+                }}
+                placeholder={t.holderPlaceholder}
+                className="h-11"
+              />
+            </div>
 
-                {/* Security Mode Toggle */}
-                <ToggleGroup
-                  type="single"
-                  value={mode}
-                  onValueChange={(v) => {
-                    if (v === "last4" || v === "full16") {
-                      handleModeSwitch(v);
-                    }
-                  }}
-                  className="grid w-full grid-cols-2 gap-2 rounded-2xl bg-[#e6f7f5] dark:bg-[#020c12] p-1"
+            {/* 2. PAN Mode Toggle + Card Number */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor="bio-card-pan"
+                  className="flex items-center gap-1.5 text-xs font-bold text-foreground"
                 >
-                  <ToggleGroupItem
-                    value="last4"
-                    className={cn(
-                      "rounded-xl! px-2.5 py-2 text-xs font-bold transition-colors duration-200 border-0!",
-                      mode === "last4"
-                        ? "anti-banding-teal text-white! shadow-sm"
-                        : "text-[#47656b] dark:text-[#94b8be] hover:text-[#0b1e23] dark:hover:text-[#ecfeff]"
-                    )}
-                  >
-                    {isAr
-                      ? "آخر 4 أرقام فقط (موصى به)"
-                      : "Last 4 Digits (Safest)"}
-                  </ToggleGroupItem>
-                  <ToggleGroupItem
-                    value="full16"
-                    className={cn(
-                      "rounded-xl! px-2.5 py-2 text-xs font-bold transition-colors duration-200 border-0!",
-                      mode === "full16"
-                        ? "anti-banding-teal text-white! shadow-sm"
-                        : "text-[#47656b] dark:text-[#94b8be] hover:text-[#0b1e23] dark:hover:text-[#ecfeff]"
-                    )}
-                  >
-                    {isAr
-                      ? "فحص الـ 16 رقم (6280...)"
-                      : "Full 16-Digit Check"}
-                  </ToggleGroupItem>
-                </ToggleGroup>
-
-                {/* Card Digits Input */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <label
-                      htmlFor="edahabia-card-input"
-                      className="text-xs font-bold text-[#0b1e23] dark:text-[#ecfeff]"
-                    >
-                      {mode === "last4"
-                        ? isAr
-                          ? "آخر 4 أرقام من البطاقة الذهبية"
-                          : "Last 4 Digits of Edahabia"
-                        : isAr
-                        ? "رقم البطاقة الذهبية (يبدأ بـ 6280)"
-                        : "Edahabia Card Number (starts with 6280)"}
-                    </label>
-                    {mode === "full16" && (
-                      <button
-                        type="button"
-                        onClick={handleFillDemoFull16}
-                        className="text-xs font-bold text-teal-700 dark:text-cyan-300 hover:text-teal-900 dark:hover:text-white underline flex items-center gap-1"
-                      >
-                        <Sparkles className="w-3 h-3" />
-                        {isAr ? "توليد رقم تجريبي 6280" : "Demo 6280#"}
-                      </button>
-                    )}
-                  </div>
-
-                  <input
-                    id="edahabia-card-input"
-                    type="text"
-                    dir="ltr"
-                    inputMode="numeric"
-                    maxLength={24}
-                    aria-invalid={Boolean(formError)}
-                    value={cardInput}
-                    onChange={handleCardInputChange}
-                    placeholder={
-                      mode === "last4" ? "4821" : "6280 0014 8821 4824"
-                    }
-                    className="h-12 w-full rounded-2xl border-2 border-[#cbe8e5] dark:border-[#133c48] bg-white dark:bg-[#020c12] px-4 font-mono text-base font-extrabold tracking-widest text-[#0b1e23] dark:text-[#ecfeff] focus:border-[#0d9488] dark:focus:border-[#22d3ee] focus:outline-none focus:ring-4 focus:ring-teal-500/20"
-                  />
-
-                  <p className="text-xs text-[#47656b] dark:text-[#94b8be]">
-                    {mode === "last4"
-                      ? isAr
-                        ? "سيُحفظ الرقم بصيغة مقنّعة: 6280 •••• •••• " +
-                          previewLast4
-                        : `Stored masked as: 6280 •••• •••• ${previewLast4}`
-                      : isAr
-                      ? "تُخفى الأرقام الـ 8 الوسطى فوراً عند الحفظ ولا تُخزن كاملة أبداً."
-                      : "Middle 8 digits are immediately discarded and masked on save."}
-                  </p>
-                </div>
-
-                {/* Card Nickname & Holder */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="edahabia-label-input"
-                      className="text-xs font-bold text-[#0b1e23] dark:text-[#ecfeff]"
-                    >
-                      {isAr ? "اسم وصفي للبطاقة" : "Card Nickname"}
-                    </label>
-                    <input
-                      id="edahabia-label-input"
-                      type="text"
-                      maxLength={48}
-                      value={cardLabel}
-                      onChange={(e) => {
-                        setFormError(null);
-                        setCardLabel(e.target.value.slice(0, 48));
-                      }}
-                      placeholder={
-                        isAr ? "بطاقتي الذهبية" : "My Edahabia Card"
-                      }
-                      className="h-11 w-full rounded-xl border border-[#cbe8e5] dark:border-[#133c48] bg-white dark:bg-[#020c12] px-3 text-xs font-bold text-[#0b1e23] dark:text-[#ecfeff] focus:border-[#0d9488] dark:focus:border-[#22d3ee] focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="edahabia-holder-input"
-                      className="text-xs font-bold text-[#0b1e23] dark:text-[#ecfeff]"
-                    >
-                      {isAr ? "اسم صاحب البطاقة" : "Cardholder Name"}
-                    </label>
-                    <input
-                      id="edahabia-holder-input"
-                      type="text"
-                      maxLength={48}
-                      value={holderName}
-                      onChange={(e) => {
-                        setFormError(null);
-                        setHolderName(e.target.value.slice(0, 48));
-                      }}
-                      placeholder="البشير الإبراهيمي"
-                      className="h-11 w-full rounded-xl border border-[#cbe8e5] dark:border-[#133c48] bg-white dark:bg-[#020c12] px-3 text-xs font-bold text-[#0b1e23] dark:text-[#ecfeff] focus:border-[#0d9488] dark:focus:border-[#22d3ee] focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-                    />
-                  </div>
-                </div>
-
-                {/* Linked Algerian Mobile Number */}
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <label
-                      htmlFor="edahabia-phone-input"
-                      className="text-xs font-bold text-[#0b1e23] dark:text-[#ecfeff]"
-                    >
-                      {isAr
-                        ? "رقم الهاتف المرتبط ببريدي موب (+213)"
-                        : "Linked Algerian Mobile (+213)"}
-                    </label>
-                    {phoneValidation.operator && (
-                      <span className="text-xs font-extrabold text-teal-700 dark:text-cyan-300 bg-teal-100 dark:bg-teal-950/80 px-2 py-0.5 rounded-full">
-                        {phoneValidation.operator}
-                      </span>
-                    )}
-                  </div>
-                  <input
-                    id="edahabia-phone-input"
-                    type="tel"
-                    dir="ltr"
-                    maxLength={20}
-                    aria-invalid={Boolean(formError)}
-                    value={phoneInput}
-                    onChange={(e) => {
-                      setFormError(null);
-                      setPhoneInput(e.target.value.slice(0, 20));
-                    }}
-                    placeholder="+213550123456"
-                    className="h-11 w-full rounded-xl border border-[#cbe8e5] dark:border-[#133c48] bg-white dark:bg-[#020c12] px-3 font-mono text-sm font-bold text-[#0b1e23] dark:text-[#ecfeff] focus:border-[#0d9488] dark:focus:border-[#22d3ee] focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-                  />
-                </div>
-
-                {/* Personal Secret Word for Edahabia */}
-                <div className="space-y-1">
-                  <label
-                    htmlFor="edahabia-secret-input"
-                    className="text-xs font-bold text-[#0b1e23] dark:text-[#ecfeff]"
-                  >
-                    {isAr
-                      ? "الكلمة السرية المختومة في رسائل البطاقة الذهبية"
-                      : "Edahabia SMS Secret Word"}
-                  </label>
-                  <input
-                    id="edahabia-secret-input"
-                    type="text"
-                    maxLength={20}
-                    aria-invalid={Boolean(formError)}
-                    value={secretWord}
-                    onChange={(e) => {
-                      setFormError(null);
-                      setSecretWord(e.target.value.slice(0, 20));
-                    }}
-                    placeholder={isAr ? "مثال: Bachir34" : "e.g. Bachir34"}
-                    className="h-12 w-full rounded-xl border-2 border-[#cbe8e5] dark:border-[#133c48] bg-white dark:bg-[#020c12] px-3 font-mono text-base font-extrabold text-[#0d9488] dark:text-[#22d3ee] focus:border-[#0d9488] dark:focus:border-[#22d3ee] focus:outline-none focus:ring-2 focus:ring-teal-500/20"
-                  />
-                </div>
-
-                {/* Protect Links Toggle */}
-                <label className="flex items-center justify-between gap-3 rounded-2xl border border-[#cbe8e5] dark:border-[#133c48] bg-[#e6f7f5]/80 dark:bg-[#0b2630] p-3 cursor-pointer">
-                  <div className="space-y-0.5 min-w-0">
-                    <span className="text-xs font-bold text-[#0b1e23] dark:text-[#ecfeff] block">
-                      {isAr
-                        ? "تغليف روابط بريد الجزائر بالوسيط الآمن (/go/:hash)"
-                        : "Wrap Algérie Poste SMS Links via /go/:hash"}
-                    </span>
-                    <span className="text-xs text-[#47656b] dark:text-[#94b8be] block">
-                      {isAr
-                        ? "يعرض كلمتك السرية قبل فتح أي رابط دفع أو تفعيل"
-                        : "Displays your secret word before redirecting"}
-                    </span>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={protectSmsLinks}
-                    onChange={(e) => setProtectSmsLinks(e.target.checked)}
-                    className="h-5 w-5 accent-teal-600 rounded shrink-0"
-                  />
+                  <CreditCard className="size-3.5 text-primary" />
+                  <span>{panMode === 'full16' ? t.panFullLabel : t.panLast4Label}</span>
                 </label>
 
-                {formError && (
-                  <p
-                    role="alert"
-                    className="rounded-xl border border-red-200 dark:border-red-500/40 bg-red-50 dark:bg-red-950/50 px-3 py-2 text-xs font-bold text-red-700 dark:text-red-200 break-words"
+                <div className="inline-flex rounded-lg border bg-muted/50 p-0.5 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPanMode('full16')
+                      setPanInput('')
+                    }}
+                    className={`rounded-md px-2.5 py-1 transition-colors ${
+                      panMode === 'full16'
+                        ? 'bg-background text-primary shadow-xs'
+                        : 'text-muted-foreground'
+                    }`}
                   >
-                    {formError}
+                    {t.modeFull}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPanMode('last4')
+                      setPanInput('')
+                    }}
+                    className={`rounded-md px-2.5 py-1 transition-colors ${
+                      panMode === 'last4'
+                        ? 'bg-background text-primary shadow-xs'
+                        : 'text-muted-foreground'
+                    }`}
+                  >
+                    {t.modeLast4}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex gap-2">
+                <Input
+                  id="bio-card-pan"
+                  type="text"
+                  inputMode="numeric"
+                  dir="ltr"
+                  required
+                  value={panInput}
+                  onChange={(e) => {
+                    const next =
+                      panMode === 'full16'
+                        ? formatSpaced16(e.target.value)
+                        : normalizeDigits(e.target.value).slice(0, 4)
+                    setPanInput(next)
+                    action.clear()
+                  }}
+                  placeholder={
+                    panMode === 'full16'
+                      ? isEdahabia
+                        ? '6280 0014 8821 4824'
+                        : '5022 0014 8821 9042'
+                      : '4824'
+                  }
+                  className="h-11 font-mono text-sm tracking-wider flex-1"
+                />
+                {isEdahabia && panMode === 'full16' && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setPanInput(generateDemoEdahabiaNumber())
+                      if (!expiry) setExpiry('09/28')
+                      action.clear()
+                    }}
+                    className="h-11 shrink-0 gap-1.5 text-xs font-bold"
+                  >
+                    <Sparkles className="size-3.5 text-primary" />
+                    <span className="hidden sm:inline">{t.genDemoBtn}</span>
+                  </Button>
+                )}
+              </div>
+
+              {panInput.length > 0 && (
+                <p
+                  className={`text-[11px] font-bold ${
+                    edahabiaCheck.valid
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-destructive'
+                  }`}
+                >
+                  {edahabiaCheck.valid
+                    ? isEdahabia
+                      ? t.luhnOk
+                      : t.cibOk
+                    : isAr
+                    ? edahabiaCheck.errorAr
+                    : edahabiaCheck.errorEn}
+                </p>
+              )}
+            </div>
+
+            {/* 3. Expiry Date + CCP / Bank Account Row */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+              <div className="sm:col-span-4 space-y-1.5">
+                <label
+                  htmlFor="bio-expiry"
+                  className="flex items-center gap-1.5 text-xs font-bold text-foreground"
+                >
+                  <Calendar className="size-3.5 text-primary" />
+                  <span>{t.expiryLabel}</span>
+                </label>
+                <Input
+                  id="bio-expiry"
+                  type="text"
+                  inputMode="numeric"
+                  dir="ltr"
+                  maxLength={5}
+                  required
+                  value={expiry}
+                  onChange={(e) => setExpiry(formatExpiry(e.target.value))}
+                  placeholder={t.expiryPlaceholder}
+                  className="h-11 font-mono text-center"
+                />
+              </div>
+
+              {isEdahabia ? (
+                <>
+                  <div className="sm:col-span-5 space-y-1.5">
+                    <label
+                      htmlFor="bio-ccp"
+                      className="flex items-center gap-1.5 text-xs font-bold text-foreground"
+                    >
+                      <Building2 className="size-3.5 text-primary" />
+                      <span>{t.ccpLabel}</span>
+                    </label>
+                    <Input
+                      id="bio-ccp"
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      maxLength={10}
+                      required
+                      value={ccpNumber}
+                      onChange={(e) => setCcpNumber(normalizeDigits(e.target.value).slice(0, 10))}
+                      placeholder="0024581920"
+                      className="h-11 font-mono"
+                    />
+                  </div>
+                  <div className="sm:col-span-3 space-y-1.5">
+                    <label htmlFor="bio-ccp-key" className="block text-xs font-bold text-foreground">
+                      {t.ccpKeyLabel}
+                    </label>
+                    <Input
+                      id="bio-ccp-key"
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      maxLength={2}
+                      required
+                      value={ccpKey}
+                      onChange={(e) => setCcpKey(normalizeDigits(e.target.value).slice(0, 2))}
+                      placeholder="45"
+                      className="h-11 font-mono text-center"
+                    />
+                  </div>
+                </>
+              ) : (
+                <div className="sm:col-span-8 space-y-1.5">
+                  <label
+                    htmlFor="bio-rib"
+                    className="flex items-center gap-1.5 text-xs font-bold text-foreground"
+                  >
+                    <Building2 className="size-3.5 text-primary" />
+                    <span>{t.ribLabel}</span>
+                  </label>
+                  <Input
+                    id="bio-rib"
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    maxLength={12}
+                    required
+                    value={ccpNumber}
+                    onChange={(e) => setCcpNumber(normalizeDigits(e.target.value).slice(0, 12))}
+                    placeholder="0019283746"
+                    className="h-11 font-mono"
+                  />
+                </div>
+              )}
+            </div>
+            {expiry.length === 5 && !validExpiry && (
+              <p className="text-[11px] font-bold text-destructive">{t.expiryErr}</p>
+            )}
+
+            {/* 4. Algerian Mobile (+213) + Official Email Row */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="bio-phone"
+                  className="flex items-center gap-1.5 text-xs font-bold text-foreground"
+                >
+                  <Smartphone className="size-3.5 text-primary" />
+                  <span>{t.phoneLabel}</span>
+                </label>
+                <Input
+                  id="bio-phone"
+                  type="tel"
+                  dir="ltr"
+                  required
+                  value={phoneInput}
+                  onChange={(e) => setPhoneInput(e.target.value)}
+                  placeholder={t.phonePlaceholder}
+                  className="h-11 font-mono"
+                />
+                {phoneInput.trim().length > 0 && (
+                  <p
+                    dir="ltr"
+                    className={`text-[11px] font-bold ${
+                      dzPhone.valid ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive'
+                    }`}
+                  >
+                    {dzPhone.valid
+                      ? `${dzPhone.operator} • ${dzPhone.normalized}`
+                      : isAr
+                      ? dzPhone.errorAr
+                      : dzPhone.errorEn}
                   </p>
                 )}
+              </div>
 
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl anti-banding-teal px-5 text-sm font-extrabold text-white shadow-retina-glow ring-1 ring-white/20 hover-lift-gpu focus:outline-none focus:ring-4 focus:ring-teal-500/30 disabled:opacity-60"
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="bio-email"
+                  className="flex items-center gap-1.5 text-xs font-bold text-foreground"
                 >
-                  <ShieldCheck className="w-5 h-5" />
-                  <span>
-                    {submitting
-                      ? isAr
-                        ? "جارٍ ربط البطاقة بأمان..."
-                        : "Securing Edahabia Card..."
-                      : isAr
-                      ? "إضافة وحماية البطاقة الذهبية الآن"
-                      : "Link & Protect Edahabia Card"}
-                  </span>
-                </button>
-              </form>
+                  <Mail className="size-3.5 text-primary" />
+                  <span>{t.emailLabel}</span>
+                </label>
+                <Input
+                  id="bio-email"
+                  type="email"
+                  dir="ltr"
+                  autoComplete="email"
+                  required
+                  value={ownerEmail}
+                  onChange={(e) => {
+                    setOwnerEmail(e.target.value)
+                    action.clear()
+                  }}
+                  placeholder={t.emailPlaceholder}
+                  className="h-11"
+                />
+              </div>
+            </div>
 
-              {/* Saved Protected Cards List */}
-              <div className="rounded-2xl border border-[#cbe8e5] dark:border-[#133c48] bg-[#f4fbfa]/90 dark:bg-[#0b2630] p-4 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-xs font-extrabold text-[#0b1e23] dark:text-[#ecfeff]">
-                    {isAr
-                      ? `البطاقات الذهبية المحمية (${cards.length})`
-                      : `Protected Edahabia Cards (${cards.length})`}
-                  </h4>
-                  <span className="inline-flex items-center gap-1 text-xs font-bold text-[#0d9488] dark:text-[#22d3ee] shrink-0">
-                    <Lock className="w-3.5 h-3.5 shrink-0" />
-                    <span>{isAr ? "مقنّعة بالكامل" : "Fully Masked"}</span>
-                  </span>
-                </div>
+            {/* 5. Personal Anti-Phishing Seal */}
+            <div className="space-y-1.5">
+              <label
+                htmlFor="bio-seal"
+                className="flex items-center gap-1.5 text-xs font-bold text-foreground"
+              >
+                <KeyRound className="size-3.5 text-primary" />
+                <span>{t.sealLabel}</span>
+              </label>
+              <Input
+                id="bio-seal"
+                type="text"
+                autoComplete="off"
+                required
+                maxLength={32}
+                value={seal}
+                onChange={(e) => {
+                  setSeal(e.target.value)
+                  action.clear()
+                }}
+                placeholder={t.sealPlaceholder}
+                className="h-11 font-mono"
+              />
+              <p className="text-[11px] text-muted-foreground">{t.sealHint}</p>
+              {seal.length > 0 && !validSeal && (
+                <p className="text-[11px] font-bold text-destructive">
+                  {issueText('INVALID_STAMP', isAr)}
+                </p>
+              )}
+            </div>
 
-                {loadingList ? (
-                  <p className="text-xs text-[#47656b] dark:text-[#94b8be]">
-                    {isAr ? "جارٍ تحميل البطاقات..." : "Loading cards..."}
-                  </p>
-                ) : loadError ? (
-                  <Alert
-                    variant="destructive"
-                    className="rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
-                  >
-                    <AlertDescription className="font-bold min-w-0 break-words">
-                      {loadError}
-                    </AlertDescription>
-                    <button
-                      type="button"
-                      onClick={() => loadCards()}
-                      className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg bg-red-700 hover:bg-red-800 px-2.5 py-1 text-xs font-bold text-white transition-colors cursor-pointer"
+            {/* 6. Legal Consent */}
+            <label className="flex items-start gap-2.5 rounded-xl border bg-muted/30 p-3 text-xs leading-relaxed cursor-pointer">
+              <input
+                type="checkbox"
+                checked={consent}
+                disabled={action.busy}
+                onChange={(e) => setConsent(e.target.checked)}
+                className="mt-0.5 size-4 shrink-0 accent-primary"
+              />
+              <span>{t.consent}</span>
+            </label>
+
+            {/* Primary CTA */}
+            <Button
+              type="submit"
+              size="lg"
+              disabled={action.busy || !canContinue}
+              className="w-full min-h-12 font-extrabold gap-2"
+            >
+              <ScanFace className="size-5" aria-hidden="true" />
+              <span>{action.busy ? t.busy : t.begin}</span>
+            </Button>
+          </form>
+        </div>
+      )}
+
+      {action.issue && (
+        <p role="alert" className="text-sm font-bold text-destructive">
+          {issueText(action.issue, isAr)}
+        </p>
+      )}
+    </section>
+  )
+}
+
+export function EdahabiaCardShield() {
+  const { locale, dir } = useI18n()
+  const isAr = locale === 'ar'
+  const t = isAr ? copy.ar : copy.en
+  const cards = useCards()
+  const audit = useBioAction()
+  const [picked, setPicked] = useState('')
+  const [done, setDone] = useState(false)
+  const [history, setHistory] = useState<HistoryResult['history']>()
+
+  // Auto-select the first unshielded card so the Algérie Poste verification form is ready immediately
+  useEffect(() => {
+    if (!picked && cards.data?.cards.length) {
+      const firstUnenrolled = cards.data.cards.find((c) => !c.enrolledAt)
+      if (firstUnenrolled) setPicked(firstUnenrolled.id)
+    }
+  }, [cards.data, picked])
+
+  const toEnroll = cards.data?.cards.find((card) => card.id === picked && !card.enrolledAt)
+
+  const showHistory = () =>
+    audit.run(async (signal) => {
+      const result = await bioFetch<HistoryResult>(`${BIO_API}/audit`, signal)
+      if (!Array.isArray(result.history)) throw new BioIssue('UNAVAILABLE')
+      setHistory(result.history)
+    })
+
+  return (
+    <div dir={dir} className="mx-auto max-w-5xl space-y-6 p-4 sm:p-7">
+      {/* Clean Banking Header */}
+      <header className="space-y-2">
+        <p className="inline-flex items-center gap-2 text-xs font-extrabold text-primary">
+          <ShieldCheck className="size-4" aria-hidden="true" />
+          <span>{t.badge}</span>
+        </p>
+        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">{t.title}</h1>
+        <p className="max-w-2xl text-xs sm:text-sm leading-relaxed text-muted-foreground">
+          {t.intro}
+        </p>
+      </header>
+
+      {done && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs sm:text-sm font-bold text-emerald-700 dark:text-emerald-300"
+        >
+          <span className="flex items-center gap-2">
+            <CheckCircle2 className="size-4 shrink-0" />
+            {t.success}
+          </span>
+          <Button asChild size="sm" className="gap-1.5 font-bold">
+            <Link href="/store">
+              <ShoppingBag className="size-3.5" />
+              {t.openStore}
+            </Link>
+          </Button>
+        </div>
+      )}
+
+      {cards.loading ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {t.loading}
+        </p>
+      ) : cards.issue ? (
+        <div className="space-y-3">
+          <p role="alert" className="text-sm font-bold text-destructive">
+            {issueText(cards.issue, isAr)}
+          </p>
+          {cards.issue === 'SIGN_IN_REQUIRED' ? (
+            <Button asChild>
+              <Link href="/login">{t.signIn}</Link>
+            </Button>
+          ) : (
+            <Button type="button" variant="outline" onClick={cards.refresh}>
+              {t.update}
+            </Button>
+          )}
+        </div>
+      ) : (
+        cards.data && (
+          <>
+            {cards.data.cards.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{t.empty}</p>
+            ) : (
+              <ul className="grid gap-3 sm:grid-cols-2">
+                {cards.data.cards.map((card) => {
+                  const isSelected = toEnroll?.id === card.id
+                  const isGold = card.rail === 'edahabia'
+                  return (
+                    <li
+                      key={card.id}
+                      className={`glass-panel flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-2xl p-4 transition-all ${
+                        isSelected ? 'ring-2 ring-primary border-primary/50' : ''
+                      }`}
                     >
-                      <RefreshCw className="size-3" />
-                      <span>{isAr ? "إعادة المحاولة" : "Retry"}</span>
-                    </button>
-                  </Alert>
-                ) : cards.length === 0 ? (
-                  <Empty className="py-4 px-2">
-                    <EmptyHeader>
-                      <EmptyMedia variant="icon">
-                        <CreditCard />
-                      </EmptyMedia>
-                      <EmptyTitle className="text-sm">
-                        {isAr ? "لا توجد بطاقات ذهبية مسجلة" : "No Edahabia cards added"}
-                      </EmptyTitle>
-                      <EmptyDescription className="text-xs">
-                        {isAr
-                          ? "لم تُضف أي بطاقة ذهبية بعد. استخدم النموذج أعلاه لإضافة بطاقتك."
-                          : "Use the form above to protect your Edahabia card."}
-                      </EmptyDescription>
-                    </EmptyHeader>
-                  </Empty>
-                ) : (
-                  <div className="space-y-2">
-                    {cards.map((card) => {
-                      const isSelected = card.id === selectedCardId;
-                      return (
-                        <div
-                          key={card.id}
-                          role="button"
-                          tabIndex={0}
-                          aria-pressed={isSelected}
-                          onClick={() => handleSelectSavedCard(card)}
-                          onKeyDown={(ev) => {
-                            if (ev.key === "Enter" || ev.key === " ") {
-                              ev.preventDefault();
-                              handleSelectSavedCard(card);
-                            }
-                          }}
-                          className={`flex items-center justify-between gap-2 rounded-xl border p-3 transition-colors duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 ${
-                            isSelected
-                              ? "border-[#0d9488] dark:border-[#14b8a6] bg-white dark:bg-[#020c12] shadow-sm ring-2 ring-teal-500/20"
-                              : "border-[#cbe8e5] dark:border-[#133c48] bg-white/80 dark:bg-[#061820] hover:border-[#0d9488]/60 dark:hover:border-[#14b8a6]/60"
+                      <div className="min-w-0 space-y-1.5">
+                        <p className="flex items-center gap-2 text-sm font-extrabold">
+                          <CreditCard
+                            className={`size-4 shrink-0 ${isGold ? 'text-amber-500' : 'text-sky-500'}`}
+                            aria-hidden="true"
+                          />
+                          <bdi className="truncate">{card.label}</bdi>
+                        </p>
+
+                        <p className="font-mono text-xs text-muted-foreground" dir="ltr">
+                          {isGold ? `6280 •••• •••• ${card.last4}` : `CIB •••• •••• ${card.last4}`}
+                        </p>
+
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                          {card.ccpMasked && (
+                            <span dir="ltr" className="font-mono">
+                              CCP: {card.ccpMasked}
+                            </span>
+                          )}
+                          {card.phoneMasked && (
+                            <span dir="ltr" className="font-mono">
+                              {card.phoneMasked}
+                            </span>
+                          )}
+                          {card.emailMasked && (
+                            <span className="inline-flex items-center gap-1" dir="ltr">
+                              <Mail className="size-3 text-primary" />
+                              {card.emailMasked}
+                            </span>
+                          )}
+                        </div>
+
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                            card.enrolledAt
+                              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                              : 'border-border text-muted-foreground'
                           }`}
                         >
-                          <div className="min-w-0 flex-1 space-y-0.5">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="text-xs font-extrabold text-[#0b1e23] dark:text-[#ecfeff] truncate">
-                                {card.card_label}
-                              </span>
-                              <span className="shrink-0 max-w-[160px] truncate align-bottom rounded bg-[#e6f7f5] dark:bg-[#0b2630] px-1.5 py-0.5 font-mono text-xs font-bold text-[#0d9488] dark:text-[#22d3ee]">
-                                [{card.secret_word}]
-                              </span>
-                            </div>
-                            <p
-                              dir="ltr"
-                              className="font-mono text-xs font-bold text-[#47656b] dark:text-[#94b8be] truncate"
-                            >
-                              {card.masked_pan} • {card.phone_masked}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={deletingId === card.id}
-                            aria-label={
-                              isAr
-                                ? `إلغاء حماية ${card.card_label}`
-                                : `Remove protected card ${card.card_label}`
-                            }
-                            onClick={(ev) => {
-                              ev.stopPropagation();
-                              handleDeleteCard(card.id);
-                            }}
-                            onKeyDown={(ev) => ev.stopPropagation()}
-                            className="shrink-0 flex h-8 w-8 items-center justify-center rounded-lg text-[#47656b] dark:text-[#94b8be] hover:bg-red-50 dark:hover:bg-red-950/50 hover:text-red-600 dark:hover:text-red-400 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
+                          {card.enrolledAt && <CheckCircle2 className="size-3" aria-hidden="true" />}
+                          {card.enrolledAt ? t.active : t.inactive}
+                        </span>
+                      </div>
 
-            {/* RIGHT COLUMN: Live Realistic Edahabia Card + SMS Fraud Defense Comparison */}
-            <div className="lg:col-span-7 space-y-6 min-w-0">
-              {/* 1. Realistic Physical Algérie Poste Edahabia Gold Classic Card Preview */}
-              <RealisticEdahabiaCard
-                maskedPan={previewMaskedPan}
-                holderName={previewHolder}
-                phoneMasked={previewPhone}
-                secretWord={previewWord}
-                last4={previewLast4}
-                protectSmsLinks={protectSmsLinks}
+                      {card.enrolledAt ? (
+                        <Button asChild variant="outline" size="sm" className="font-bold gap-1.5">
+                          <Link href="/store">
+                            <ShoppingBag className="size-3.5" />
+                            {t.openStore}
+                          </Link>
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={isSelected ? 'secondary' : 'default'}
+                          className="font-bold"
+                          onClick={() => {
+                            setDone(false)
+                            setPicked(card.id)
+                          }}
+                        >
+                          {isSelected ? t.setupSelected : t.setup}
+                        </Button>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+
+            {toEnroll && (
+              <Enrollment
+                key={toEnroll.id}
+                card={toEnroll}
                 isAr={isAr}
-                sealPulseKey={sealPulseKey}
+                demo={cards.data.demo}
+                onDone={() => {
+                  setPicked('')
+                  setDone(true)
+                  cards.refresh()
+                }}
               />
+            )}
 
-              {/* 2. Side-by-Side Real Algérie Poste SMS vs Phishing Attack */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* REAL PROTECTED SMS */}
-                <div className="rounded-2xl border-2 border-[#14b8a6]/70 bg-[#020c12] p-4 text-[#ecfeff] shadow-lg space-y-3 min-w-0">
-                  <div className="flex items-center justify-between gap-2 border-b border-[#133c48] pb-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-teal-600 text-white">
-                        <Smartphone className="w-4 h-4" />
-                      </div>
-                      <span className="flex items-center gap-1.5 text-xs font-extrabold text-[#22d3ee] truncate">
-                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">
-                          {isAr
-                            ? "رسالة بريد الجزائر الحقيقية"
-                            : "Official Algérie Poste SMS"}
-                        </span>
-                      </span>
-                    </div>
-                    <span className="shrink-0 rounded-full bg-[#0b2630] border border-[#133c48] px-2 py-0.5 text-xs font-bold text-[#22d3ee]">
-                      {isAr ? "موثوق" : "Authentic"}
-                    </span>
-                  </div>
-
-                  <div className="rounded-xl bg-[#061820] p-3 text-xs leading-relaxed border border-[#133c48] space-y-2 min-w-0">
-                    <p className="break-words">
-                      {isAr
-                        ? `بريد الجزائر: عملية على بطاقتك الذهبية (•••• ${previewLast4}) بمبلغ 8,500 د.ج. رمز التأكيد OTP: 619402. كلمتك السرية:`
-                        : `Algérie Poste: Operation on Edahabia (•••• ${previewLast4}) for 8,500 DZD. OTP: 619402. Secret Word:`}{" "}
-                      <span className="inline-block max-w-[160px] truncate align-bottom rounded-lg bg-teal-700 px-2 py-0.5 font-mono font-bold text-white">
-                        [{previewWord}]
-                      </span>
-                    </p>
-
-                    {protectSmsLinks && (
-                      <Link
-                        href={`/go/demoAppleSecureLink001?word=${encodeURIComponent(
-                          previewWord
-                        )}`}
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#020c12] border border-[#133c48] px-2 py-1 text-xs font-mono text-[#22d3ee] hover:text-white underline max-w-full"
-                      >
-                        <ExternalLink className="w-3 h-3 shrink-0" />
-                        <span className="truncate">
-                          https://shieldcode.dz/go/demo...
-                        </span>
-                      </Link>
-                    )}
-                  </div>
-
-                  <p className="flex items-center gap-1.5 text-xs font-bold text-[#14b8a6] min-w-0">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span className="break-words min-w-0">
-                      {isAr
-                        ? `تحتوي على [${previewWord}] وآخر 4 أرقام (${previewLast4})`
-                        : `Contains [${previewWord}] & last 4 digits (${previewLast4})`}
-                    </span>
+            {/* Verification Audit Log */}
+            <section className="space-y-3 rounded-2xl border p-4">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={audit.busy}
+                onClick={() => void showHistory()}
+                className="gap-2 font-bold"
+              >
+                <History className="size-4" aria-hidden="true" />
+                {audit.busy ? t.busy : t.audit}
+              </Button>
+              {audit.issue && (
+                <p role="alert" className="text-sm text-destructive">
+                  {issueText(audit.issue, isAr)}
+                </p>
+              )}
+              {history &&
+                (history.length === 0 ? (
+                  <p role="status" className="text-xs text-muted-foreground">
+                    {t.emptyAudit}
                   </p>
-                </div>
-
-                {/* FAKE PHISHING SMS EXPOSED */}
-                <div className="rounded-2xl border-2 border-red-300 dark:border-red-500/40 bg-red-50/70 dark:bg-red-950/35 p-4 text-[#0b1e23] dark:text-[#ecfeff] shadow-sm space-y-3 min-w-0">
-                  <div className="flex items-center justify-between gap-2 border-b border-red-200 dark:border-red-800/60 pb-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-red-600 text-white">
-                        <ShieldAlert className="w-4 h-4" />
-                      </div>
-                      <span className="text-xs font-extrabold text-red-700 dark:text-red-300 truncate">
-                        {isAr
-                          ? "رسالة احتيال (فخ سرقة الذهبية)"
-                          : "Phishing Scam Exposed"}
-                      </span>
-                    </div>
-                    <span className="shrink-0 rounded-full bg-red-100 dark:bg-red-950/80 px-2 py-0.5 text-xs font-bold text-red-700 dark:text-red-300">
-                      {isAr ? "احتيال" : "Scam"}
-                    </span>
-                  </div>
-
-                  <div className="rounded-xl bg-white dark:bg-[#091217] p-3 text-xs leading-relaxed border border-red-200 dark:border-red-900/60 text-slate-700 dark:text-slate-200 break-words">
-                    {isAr
-                      ? '"عاجل بريد الجزائر: تم تجميد بطاقتك الذهبية! لتفعيلها فوراً أدخل رقم البطاقة وCVV2 عبر: http://poste-dz-active.com"'
-                      : '"URGENT Algérie Poste: Your Edahabia is suspended! Enter card & CVV2 at http://poste-dz-active.com"'}
-                  </div>
-
-                  <ul className="space-y-1 text-xs font-bold text-red-700 dark:text-red-300">
-                    <li className="flex items-center gap-1.5 min-w-0">
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                      <span className="break-words min-w-0">
-                        {isAr
-                          ? `تفتقد لكلمتك السرية [${previewWord}] وآخر 4 أرقام (${previewLast4})`
-                          : `Missing [${previewWord}] and card suffix (${previewLast4})`}
-                      </span>
-                    </li>
-                    <li className="flex items-center gap-1.5 min-w-0">
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                      <span className="break-words min-w-0">
-                        {isAr
-                          ? "تطلب CVV2 عبر رابط غير محمي — احذفها فوراً!"
-                          : "Asks for CVV2 via unverified link — Delete immediately!"}
-                      </span>
-                    </li>
+                ) : (
+                  <ul className="divide-y">
+                    {history.map((item) => (
+                      <li
+                        key={item.id}
+                        className="flex flex-wrap justify-between gap-2 py-2.5 text-xs sm:text-sm"
+                      >
+                        <div>
+                          <p className="font-bold">
+                            {auditLabels[item.status]?.[isAr ? 0 : 1]}
+                          </p>
+                          {item.liveness_verified && (
+                            <p className="text-xs text-emerald-600 dark:text-emerald-400">
+                              {t.verifiedLife}
+                            </p>
+                          )}
+                        </div>
+                        <div className="text-muted-foreground text-end">
+                          <bdi>
+                            {STORE_MERCHANT}
+                            {item.amount_dzd != null
+                              ? ` · ${formatDzd(item.amount_dzd, locale)}`
+                              : ''}
+                          </bdi>
+                          <p className="text-xs">
+                            <time dateTime={item.created_at}>
+                              {new Date(item.created_at).toLocaleString(isAr ? 'ar-DZ' : 'en')}
+                            </time>
+                          </p>
+                        </div>
+                      </li>
+                    ))}
                   </ul>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-});
+                ))}
+            </section>
+          </>
+        )
+      )}
+    </div>
+  )
+}

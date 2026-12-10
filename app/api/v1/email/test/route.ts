@@ -26,6 +26,25 @@ export async function POST(req: NextRequest) {
     const rawPhrase = String(body?.secretPhrase ?? "Bachir34").trim() || "Bachir34";
     const locale = body?.locale === "en" ? "en" : "ar";
 
+    const gateway = getEmailGatewayStatus();
+    if (!gateway.configured) {
+      return NextResponse.json(
+        {
+          ok: false,
+          provider: gateway.provider,
+          messageId: null,
+          previewUrl: null,
+          to,
+          errorCode: "EMAIL_NOT_CONFIGURED",
+          messageAr:
+            "لم يتم ربط Resend أو Gmail بعد. أكمل الخطوة 1 أولاً لتفعيل إرسال الإيميل الحقيقي.",
+          messageEn:
+            "Neither Resend nor Gmail is connected yet. Complete Step 1 first to enable real email delivery.",
+        },
+        { status: 400, headers: NO_STORE_HEADERS }
+      );
+    }
+
     const safePhrase = rawPhrase.slice(0, 24);
     const otp = crypto.randomInt(100000, 999999).toString();
 

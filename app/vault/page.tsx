@@ -1,25 +1,21 @@
+import { headers } from "next/headers";
+import { isLocalBiometricDemo } from "@/lib/biometrics/demo-mode";
 import { PrivateRoute } from "@/components/auth/private-route";
 import { SaasGlassShell } from "@/components/saas-glass-shell";
-import { TwilioLiveTester } from "@/components/twilio-live-tester";
-import { GoogleAuthenticatorCard } from "@/components/google-authenticator-card";
-import { GoogleSafeBrowsingScanner } from "@/components/google-safe-browsing-scanner";
-import { AntiPhishingSetup } from "@/components/anti-phishing-setup";
+import { VaultHub } from "@/components/vault-hub";
 
 export const metadata = {
-  title: "ShieldCode DZ • Google Authenticator 2FA, Safe Browsing & Vault",
+  title: "ShieldCode DZ • Security Vault, Gmail OTP & Google 2FA",
   description:
-    "Protect your Algerian accounts with Google Authenticator (RFC 6238 TOTP), Google Safe Browsing phishing URL scanner, real Twilio SMS, and AEAD encrypted anti-phishing stamps.",
+    "Configure real Gmail OTP delivery, Google Authenticator (RFC 6238 TOTP), phishing URL scanner, and anti-phishing stamps.",
 };
 
-export default function VaultPage() {
-  return (
-    <PrivateRoute>
-      <SaasGlassShell>
-        <TwilioLiveTester />
-        <GoogleAuthenticatorCard />
-        <GoogleSafeBrowsingScanner />
-        <AntiPhishingSetup />
-      </SaasGlassShell>
-    </PrivateRoute>
+export default async function VaultPage() {
+  const localDemo = isLocalBiometricDemo((await headers()).get("host"));
+  const page = (
+    <SaasGlassShell>
+      <VaultHub />
+    </SaasGlassShell>
   );
+  return localDemo ? page : <PrivateRoute>{page}</PrivateRoute>;
 }
