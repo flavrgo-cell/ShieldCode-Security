@@ -20,20 +20,30 @@ const COOKIE = 'shieldcode_bio_local'
 const NO_STORE = { 'Cache-Control': 'private, no-store, max-age=0', 'Referrer-Policy': 'no-referrer' }
 const demoGlobal = globalThis as typeof globalThis & { __shieldBioDemoV1?: { store: DemoStore; keys: Keys } }
 type Context = { actor: Actor; flow: BiometricFlow; store: Store; local: DemoStore | null; setDemoCookie: boolean }
-type Operation = 'cards' | 'audit' | 'challenge' | 'checkout' | 'verify' | 'enroll' | 'confirm' | 'inbox'
+type Operation = 'cards' | 'unshield' | 'audit' | 'challenge' | 'checkout' | 'verify' | 'enroll' | 'confirm' | 'inbox'
 
 function demoContext(req: NextRequest): Context {
   const old = req.cookies.get(COOKIE)?.value
   const validCookie = Boolean(old && UUID.test(old))
-  const id = validCookie ? old! : randomUUID()
-  const actor = { owner: id, session: id, email: '' }
-  const { store, keys } = demoGlobal.__shieldBioDemoV1 ??= { store: new DemoStore(),
+  const sessionId = validCookie ? old! : randomUUID()
+  const bag = demoGlobal.__shieldBioDemoV1 ??= { store: new DemoStore(),
     keys: { challenge: randomBytes(32), otp: randomBytes(32), vault: randomBytes(32) } }
+  const { store } = bag
   // Ensure warm HMR dev-server singleton uses latest DemoStore methods & properties without losing enrolled state
   if (Object.getPrototypeOf(store) !== DemoStore.prototype) Object.setPrototypeOf(store, DemoStore.prototype)
   if (!store.cardEmails) (store as { cardEmails: Map<string, string> }).cardEmails = new Map()
   if (!store.cardMeta) (store as { cardMeta: Map<string, unknown> }).cardMeta = new Map()
-  store.touch(id)
+
+  let ownerId = sessionId
+  let activeKeys = bag.keys
+  if (process.env.SHIELD_BIOMETRIC_DEMO_TUNNEL === '1') {
+    const vault = store.initPersistentVault(bag.keys)
+    ownerId = vault.ownerId
+    activeKeys = vault.keys
+    bag.keys = vault.keys
+  }
+  const actor = { owner: ownerId, session: sessionId, email: '' }
+  store.touch(ownerId)
   const postman: Postman = {
     async otp(a, row, card, stamp, code) {
       const targetEmail = store.cardEmails?.get(`${a.owner}:${card.id}`)
@@ -109,7 +119,7 @@ function demoContext(req: NextRequest): Context {
     },
   }
   return { actor, local: store, store, setDemoCookie: !validCookie, flow: new BiometricFlow({
-    capture: demoCapture, store, demo: true, postman, keys, limits: { match: .48, retry: .56 }, now: Date.now,
+    capture: demoCapture, store, demo: true, postman, keys: activeKeys, limits: { match: .48, retry: .56 }, now: Date.now,
   }) }
 }
 function envKey(name: string): Buffer {
@@ -239,12 +249,33 @@ export async function biometricRequest(req: NextRequest, op: Operation) {
       const parsed = await limitedJson(req, demo ? 16_384 : 4096)
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new BioError('INVALID_INPUT')
       const body = parsed as Record<string, unknown>
-      if (op === 'challenge') {
+      if (op === 'unshield') {
+        if (!demo) throw new BioError('NOT_FOUND', 404)
+        requireKeys(body, ['cardId'])
+        const cardId = identifier(body.cardId)
+        if (!ctx.local?.unshieldCard(actor.owner, cardId)) throw new BioError('CARD_NOT_AVAILABLE', 404)
+        answer = { ok: true, id: cardId }
+      } else if (op === 'challenge') {
         requireKeys(body, ['cardId', 'consent'])
         answer = await flow.start(actor, { purpose: 'enroll', cardId: body.cardId, consent: body.consent })
       } else if (op === 'checkout') {
-        requireKeys(body, ['cardId', 'productId', 'retryOf'])
-        answer = await flow.start(actor, { purpose: 'checkout', cardId: body.cardId, productId: body.productId, retryOf: body.retryOf })
+        if (!('cardId' in body) && ('last4' in body || 'rail' in body)) {
+          requireKeys(body, ['productId', 'rail', 'last4', 'panHash', 'retryOf'])
+          const rail = body.rail === 'edahabia' || body.rail === 'cib' ? body.rail : null
+          const last4 = typeof body.last4 === 'string' && /^[0-9]{4}$/.test(body.last4.trim()) ? body.last4.trim() : null
+          const panHash = typeof body.panHash === 'string' && /^[a-f0-9]{64}$/i.test(body.panHash.trim())
+            ? body.panHash.trim().toLowerCase()
+            : undefined
+          if (!rail || !last4) throw new BioError('INVALID_INPUT')
+          const matched = ctx.local
+            ? ctx.local.findShieldedCard(actor.owner, rail, last4, panHash)
+            : (await store.cards(actor.owner)).find(c => c.active && Boolean(c.enrolled_at) && c.rail === rail && c.last4 === last4) ?? null
+          if (!matched) throw new BioError('ENROLLMENT_REQUIRED', 412)
+          answer = await flow.start(actor, { purpose: 'checkout', cardId: matched.id, productId: body.productId, retryOf: body.retryOf })
+        } else {
+          requireKeys(body, ['cardId', 'productId', 'retryOf'])
+          answer = await flow.start(actor, { purpose: 'checkout', cardId: body.cardId, productId: body.productId, retryOf: body.retryOf })
+        }
       } else if (op === 'confirm') {
         requireKeys(body, ['id', 'otp'])
         answer = await flow.confirm(actor, { id: body.id, otp: body.otp })
@@ -252,7 +283,7 @@ export async function biometricRequest(req: NextRequest, op: Operation) {
         requireKeys(body, [
           'token',
           ...(op === 'enroll'
-            ? ['seal', ...(demo ? ['email', 'holderName', 'last4', 'phoneMasked', 'operator', 'ccpMasked'] : [])]
+            ? ['seal', ...(demo ? ['email', 'holderName', 'last4', 'phoneMasked', 'operator', 'ccpMasked', 'panHash'] : [])]
             : []),
           ...(demo ? ['frames'] : []),
         ])
@@ -270,12 +301,15 @@ export async function biometricRequest(req: NextRequest, op: Operation) {
               const phoneMasked = typeof body.phoneMasked === 'string' ? body.phoneMasked.trim().slice(0, 32) : undefined
               const operator = typeof body.operator === 'string' ? body.operator.trim().slice(0, 32) : undefined
               const ccpMasked = typeof body.ccpMasked === 'string' ? body.ccpMasked.trim().slice(0, 32) : undefined
+              const panHash = typeof body.panHash === 'string' && /^[a-f0-9]{64}$/i.test(body.panHash.trim())
+                ? body.panHash.trim().toLowerCase()
+                : undefined
               const cardObj = await store.card(actor.owner, row.card_id)
               const railPrefix = cardObj?.rail === 'cib' ? 'بطاقة CIB' : 'البطاقة الذهبية'
               ctx.local.updateCardProfile(actor.owner, row.card_id, {
                 last4,
                 label: holderName ? `${railPrefix} · ${holderName}` : undefined,
-                meta: { holderName, phoneMasked, operator, ccpMasked },
+                meta: { holderName, phoneMasked, operator, ccpMasked, panHash },
               })
             }
           }

@@ -1,7 +1,9 @@
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { auditItem, type Actor, type Advance, type Attempt, type AuditItem, type Instrument, type Reservation, type Store } from './flow'
-import { BioError, CHALLENGE_MS, MAX_ATTEMPTS, RATE_WINDOW_MS, RESULT_COOLDOWN_MS } from './policy'
+import { auditItem, type Actor, type Advance, type Attempt, type AuditItem, type Instrument, type Rail, type Reservation, type Store } from './flow'
+import { BioError, CHALLENGE_MS, MAX_ATTEMPTS, RATE_WINDOW_MS, RESULT_COOLDOWN_MS, type Keys } from './policy'
 
 const ATTEMPTS = 'checkout_biometric_otps'
 const CARDS = 'shield_biometric_cards'
@@ -53,8 +55,20 @@ export type CardMeta = {
   phoneMasked?: string
   operator?: string
   ccpMasked?: string
-  sealPreview?: string
+  panHash?: string
 }
+
+type PersistedVaultFile = {
+  version: 1
+  vaultOwnerId: string
+  keys: { challenge: string; otp: string; vault: string }
+  cards: Instrument[]
+  emails: Record<string, string>
+  meta: Record<string, CardMeta>
+}
+
+const VAULT_FILE = () => path.join(process.cwd(), '.shieldcode-biometric-vault.json')
+const isPersistentDemo = () => process.env.SHIELD_BIOMETRIC_DEMO_TUNNEL === '1'
 
 // State is deliberately process-local and available only in the explicit loopback development mode.
 export class DemoStore implements Store {
@@ -66,15 +80,96 @@ export class DemoStore implements Store {
     code: string; owner: string; session: string; expiry: number;
     emailMasked?: string; provider?: string; previewUrl?: string | null; deliveryError?: string
   }>()
+  vaultOwnerId?: string
+  private persistedKeys?: Keys
+
+  initPersistentVault(fallbackKeys: Keys): { ownerId: string; keys: Keys } {
+    if (!isPersistentDemo()) return { ownerId: randomUUID(), keys: fallbackKeys }
+    if (this.vaultOwnerId && this.persistedKeys) {
+      return { ownerId: this.vaultOwnerId, keys: this.persistedKeys }
+    }
+    try {
+      const filePath = VAULT_FILE()
+      if (fs.existsSync(filePath)) {
+        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as PersistedVaultFile
+        if (
+          parsed?.version === 1 &&
+          typeof parsed.vaultOwnerId === 'string' &&
+          parsed.keys?.challenge && parsed.keys?.otp && parsed.keys?.vault &&
+          Array.isArray(parsed.cards) && parsed.cards.length > 0
+        ) {
+          const loadedKeys: Keys = {
+            challenge: Buffer.from(parsed.keys.challenge, 'hex'),
+            otp: Buffer.from(parsed.keys.otp, 'hex'),
+            vault: Buffer.from(parsed.keys.vault, 'hex'),
+          }
+          if (loadedKeys.challenge.length === 32 && loadedKeys.otp.length === 32 && loadedKeys.vault.length === 32) {
+            this.vaultOwnerId = parsed.vaultOwnerId
+            this.persistedKeys = loadedKeys
+            this.instruments.set(parsed.vaultOwnerId, { seen: Date.now(), cards: parsed.cards })
+            for (const [k, v] of Object.entries(parsed.emails ?? {})) this.cardEmails.set(k, v)
+            for (const [k, v] of Object.entries(parsed.meta ?? {})) this.cardMeta.set(k, v)
+            return { ownerId: parsed.vaultOwnerId, keys: loadedKeys }
+          }
+        }
+      }
+    } catch {
+      // Ignore corrupted vault file and start fresh cleanly
+    }
+
+    const ownerId = randomUUID()
+    const keys: Keys = {
+      challenge: fallbackKeys.challenge.length === 32 ? fallbackKeys.challenge : randomBytes(32),
+      otp: fallbackKeys.otp.length === 32 ? fallbackKeys.otp : randomBytes(32),
+      vault: fallbackKeys.vault.length === 32 ? fallbackKeys.vault : randomBytes(32),
+    }
+    this.vaultOwnerId = ownerId
+    this.persistedKeys = keys
+    this.touch(ownerId)
+    this.persistVault()
+    return { ownerId, keys }
+  }
+
+  persistVault() {
+    if (!isPersistentDemo() || !this.vaultOwnerId || !this.persistedKeys) return
+    const owner = this.vaultOwnerId
+    const cards = this.instruments.get(owner)?.cards ?? []
+    const emails: Record<string, string> = {}
+    const meta: Record<string, CardMeta> = {}
+    for (const [k, v] of this.cardEmails) if (k.startsWith(`${owner}:`)) emails[k] = v
+    for (const [k, v] of this.cardMeta) if (k.startsWith(`${owner}:`)) meta[k] = v
+    const payload: PersistedVaultFile = {
+      version: 1,
+      vaultOwnerId: owner,
+      keys: {
+        challenge: this.persistedKeys.challenge.toString('hex'),
+        otp: this.persistedKeys.otp.toString('hex'),
+        vault: this.persistedKeys.vault.toString('hex'),
+      },
+      cards,
+      emails,
+      meta,
+    }
+    try {
+      const target = VAULT_FILE()
+      const tmp = `${target}.tmp`
+      fs.writeFileSync(tmp, JSON.stringify(payload, null, 2), 'utf8')
+      fs.renameSync(tmp, target)
+    } catch {
+      // Non-fatal in dev mode
+    }
+  }
+
   touch(owner: string, now = Date.now()) {
     const remove = (id: string) => {
+      if (this.vaultOwnerId && id === this.vaultOwnerId) return
       this.instruments.delete(id)
       for (const [k,v] of this.attempts) if (v.owner_id === id) this.attempts.delete(k)
       for (const [k,v] of this.inbox) if (v.owner === id) this.inbox.delete(k)
       for (const k of this.cardEmails.keys()) if (k.startsWith(`${id}:`)) this.cardEmails.delete(k)
       for (const k of this.cardMeta.keys()) if (k.startsWith(`${id}:`)) this.cardMeta.delete(k)
     }
-    const ttlMs = process.env.SHIELD_BIOMETRIC_DEMO_TUNNEL === '1' ? 12 * 60 * 60_000 : 30 * 60_000
+    const ttlMs = isPersistentDemo() ? 12 * 60 * 60_000 : 30 * 60_000
     for (const [k,v] of this.instruments) if (v.seen + ttlMs < now) remove(k)
     for (const [k,v] of this.inbox) if (v.expiry <= now) this.inbox.delete(k)
     for (const [k,v] of this.attempts) if (Date.parse(v.created_at) + 60 * 60_000 <= now) this.attempts.delete(k)
@@ -99,6 +194,39 @@ export class DemoStore implements Store {
       if (!this.cardMeta) (this as { cardMeta: Map<string, CardMeta> }).cardMeta = new Map()
       this.cardMeta.set(`${owner}:${cardId}`, patch.meta)
     }
+    this.persistVault()
+  }
+  findShieldedCard(owner: string, rail: Rail, last4: string, panHash?: string): Instrument | null {
+    const cards = this.instruments.get(owner)?.cards ?? []
+    const candidates = cards.filter(c => c.active && Boolean(c.face_ciphertext) && c.rail === rail && c.last4 === last4)
+    if (candidates.length === 0) return null
+    for (const c of candidates) {
+      const storedHash = this.cardMeta?.get(`${owner}:${c.id}`)?.panHash
+      if (storedHash) {
+        if (panHash && storedHash === panHash) return c
+        continue
+      }
+      return c
+    }
+    return null
+  }
+  unshieldCard(owner: string, cardId: string): boolean {
+    const cards = this.instruments.get(owner)?.cards
+    const idx = cards?.findIndex(c => c.id === cardId && c.active) ?? -1
+    if (!cards || idx < 0) return false
+    const c = cards[idx]
+    cards[idx] = {
+      ...c,
+      label: c.rail === 'edahabia' ? 'البطاقة الذهبية · بريد الجزائر' : 'البطاقة البنكية · CIB SATIM',
+      last4: c.rail === 'edahabia' ? '4821' : '9042',
+      model: null,
+      face_ciphertext: null,
+      enrolled_at: null,
+    }
+    this.cardEmails.delete(`${owner}:${cardId}`)
+    this.cardMeta.delete(`${owner}:${cardId}`)
+    this.persistVault()
+    return true
   }
   async cards(owner: string) { return this.instruments.get(owner)?.cards.slice() ?? [] }
   async card(owner: string, id: string) { return this.instruments.get(owner)?.cards.find(c => c.active && c.id === id) ?? null }
@@ -143,6 +271,7 @@ export class DemoStore implements Store {
         Date.parse(old.expires_at) <= now) return false
     this.attempts.set(row.id, { ...old, status: 'enrolled', liveness_verified: true, version: old.version + 1 })
     cards[i] = { ...cards[i], model, face_ciphertext: encrypted, enrolled_at: new Date(now).toISOString() }
+    this.persistVault()
     return true
   }
   async audit(owner: string) {

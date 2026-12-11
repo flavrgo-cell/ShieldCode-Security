@@ -3,9 +3,11 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import {
+  Calendar,
   CheckCircle2,
   CreditCard,
   ExternalLink,
+  Lock,
   Mail,
   MapPin,
   ShieldAlert,
@@ -19,13 +21,13 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } fr
 import { useI18n } from '@/lib/i18n'
 import { formatDzd } from '@/lib/currency'
 import { STORE_MERCHANT } from '@/lib/store-products'
+import { normalizeDigits } from '@/lib/edahabia'
 import {
   BIO_API,
   BioIssue,
   bioFetch,
   issueText,
   useBioAction,
-  useCards,
   useSecondsLeft,
   type CaptureSession,
   type OtpSession,
@@ -35,6 +37,7 @@ import {
 import { CaptureStep } from './biometric-capture-step'
 
 type Product = { id: number; name: string; price: number; image: string }
+type CardRail = 'edahabia' | 'cib'
 type Phase =
   | { kind: 'choose' }
   | { kind: 'scan'; session: CaptureSession }
@@ -66,100 +69,159 @@ const WILAYAS_AR = [
 
 const copy = {
   ar: {
-    title: 'إتمام الطلب والدفع',
-    subtitle: 'أدخل بيانات الاستلام واختر بطاقة الدفع لإتمام عملية الشراء بأمان.',
+    title: 'إتمام الطلب والدفع الإلكتروني',
+    subtitle: 'متجر خارجي مستقل — أدخل بيانات التوصيل وبيانات بطاقة الدفع لإتمام الشراء.',
     customerName: 'الاسم الكامل للمستلم',
     customerPlaceholder: 'مثال: هشام بن شيخ',
     wilayaLabel: 'ولاية التوصيل',
-    method: 'بطاقة الدفع الإلكتروني (الذهبية / CIB)',
-    loading: 'جارٍ تحميل بطاقاتك المحفوظة…',
-    noCards: 'بطاقتك غير محصّنة بعد في درع البطاقة الذهبية. قم بتسجيلها وتحصينها بالوجه أولاً لإتمام الدفع.',
-    setup: 'تحصين البطاقة الذهبية الآن',
-    signIn: 'تسجيل الدخول',
-    refresh: 'إعادة تحميل البطاقات',
-    payBtn: 'تأكيد الطلب والدفع الآن',
-    opening: 'جارٍ تحويلك لبوابة حماية البطاقة…',
-    shieldBanner: 'لحماية بطاقتك من الاستخدام غير المصرّح به، يتطلب تأكيد هويتك بالوجه الحي قبل إرسال رمز الدفع (OTP).',
+    railLabel: 'نوع بطاقة الدفع',
+    railEdahabia: 'البطاقة الذهبية (Edahabia)',
+    railCib: 'البطاقة البنكية (CIB)',
+    cardNumberLabel: 'رقم البطاقة (16 رقماً)',
+    cardNumberPlaceholderEdahabia: '6280 0014 8821 4824',
+    cardNumberPlaceholderCib: '5022 0014 8821 9042',
+    cardNumberHint: 'لا يحفظ المتجر بيانات بطاقتك — يتم توجيهك آلياً لبوابة حماية المصرف (ShieldCode 3D-Secure).',
+    cardNumberErr: 'أدخل رقم البطاقة كاملاً من 16 رقماً (يبدأ بـ 6280 للبطاقة الذهبية).',
+    expiryLabel: 'تاريخ الانتهاء',
+    cvvLabel: 'رمز CVV2',
+    cardHolderLabel: 'اسم حامل البطاقة (اختياري)',
+    cardHolderPlaceholder: 'كما هو مطبوع على البطاقة',
+    payBtn: 'الدفع وتأكيد الطلب الآن',
+    opening: 'جارٍ الاتصال ببوابة المصرف (ShieldCode 3D-Secure)…',
+    notShieldedTitle: 'هذه البطاقة غير محصّنة بعد في درع ShieldCode',
+    notShieldedDesc:
+      'لم نعثر على بصمة وجه مسجّلة لبطاقة بهذه الأرقام. قم بتحصين بطاقتك أولاً في بوابة «درع البطاقة الذهبية» ثم أعد المحاولة.',
+    setupCardBtn: 'تحصين البطاقة الذهبية الآن',
+    shieldBanner:
+      'تم رصد أن هذه البطاقة محصّنة بدرع ShieldCode — يلزم تأكيد هويتك بالوجه الحي (Face ID) لدى المصرف قبل إصدار أي رمز OTP.',
     retry: 'تعذّر تأكيد التطابق بسبب الإضاءة أو الحركة. يمكنك إعادة المسح مرة واحدة لإكمال طلبك.',
     rescan: 'إعادة المسح الآن',
-    blockedTitle: 'تم إيقاف عملية الدفع لحماية بطاقتك',
-    blocked: 'لم تتطابق البصمة البيومترية مع صاحب البطاقة المسجّل؛ لذلك لم يُصدر أو يُرسل أي رمز OTP، وتم إرسال تنبيه أمني لصاحب البطاقة.',
-    code: 'أدخل رمز تأكيد الدفع (6 أرقام)',
+    blockedTitle: 'تم إيقاف عملية الدفع — انتحال محتمل!',
+    blocked:
+      'بصمة الوجه الحي لا تطابق صاحب البطاقة المسجّل! لم يُصدر أو يُرسل أي رمز OTP، وتم إرسال تنبيه اختراق فوري لصاحب البطاقة.',
+    code: 'أدخل رمز تأكيد الدفع المرسل لبريد صاحب البطاقة (6 أرقام)',
     next: 'تأكيد وإتمام الشراء',
     checking: 'جارٍ التحقق من الرمز…',
     expired: 'انتهت صلاحية الرمز. يمكنك إعادة محاولة الطلب.',
     sentDirect: 'تم إرسال رمز الدفع المختوم (OTP) إلى بريد صاحب البطاقة:',
-    sentCheckInbox: 'افتح تطبيق البريد الإلكتروني على هاتفك، تأكد من وجود ختم الأمان الشخصي، ثم أدخل الرمز المكوّن من 6 أرقام أدناه.',
+    sentCheckInbox:
+      'افتح تطبيق البريد الإلكتروني، تأكد من وجود ختم الأمان الشخصي، ثم أدخل الرمز المكوّن من 6 أرقام أدناه.',
     gatewayMissing: 'لم يتم ربط مزوّد إرسال البريد الحقيقي (Resend أو Gmail) بعد.',
-    gatewayHint: 'لإرسال رمز الـ OTP مباشرة إلى بريدك الحقيقي دون إظهاره في صفحة الشراء، اربط Resend (بمفتاح واحد) أو Gmail لمرة واحدة من الخزنة.',
+    gatewayHint:
+      'لإرسال رمز الـ OTP مباشرة إلى بريدك الحقيقي دون إظهاره هنا، اربط Resend (بمفتاح واحد) أو Gmail من صفحة الخزنة.',
     connectGmailBtn: 'ربط البريد الآن (Resend / Gmail)',
-    sentDemo: 'أُصدر رمز التأكيد بعد نجاح مطابقة الوجه. تحقق من بريدك الإلكتروني المسجّل وأدخل الرمز أدناه.',
-    restart: 'تعديل بيانات الطلب',
+    sentDemo: 'أُصدر رمز التأكيد بعد نجاح مطابقة الوجه. تحقق من بريد صاحب البطاقة المسجّل وأدخل الرمز أدناه.',
+    restart: 'تعديل بيانات الدفع',
     close: 'إغلاق',
-    approved: 'تم تأكيد طلبك بنجاح!',
+    approved: 'تم تأكيد طلبك والدفع بنجاح!',
     receiptSub: 'تم توثيق عملية الدفع عبر بصمة الوجه الحي ورمز OTP المختوم. سيتم تجهيز طلبك للشحن.',
     ref: 'رقم الطلب / المرجع',
     recipient: 'المستلم',
-    steps: ['الطلب والدفع', 'حماية البطاقة', 'رمز OTP', 'تم الطلب'],
+    steps: ['بيانات البطاقة', 'درع الوجه', 'رمز OTP', 'تم الطلب'],
   },
   en: {
-    title: 'Complete Order & Payment',
-    subtitle: 'Enter delivery details and choose your payment card to complete checkout safely.',
+    title: 'Checkout & Card Payment',
+    subtitle: 'Independent external merchant — enter your shipping and payment card details to complete your order.',
     customerName: 'Recipient full name',
     customerPlaceholder: 'e.g. Hichem Benchikh',
     wilayaLabel: 'Delivery wilaya',
-    method: 'Payment Card (Edahabia / CIB)',
-    loading: 'Loading your saved cards…',
-    noCards: 'No face-shielded card is linked yet. Shield your Edahabia or CIB card first to pay securely.',
-    setup: 'Shield card now',
-    signIn: 'Sign in',
-    refresh: 'Reload cards',
-    payBtn: 'Confirm & Pay Now',
-    opening: 'Connecting to card shield…',
-    shieldBanner: 'To protect your card against unauthorized use, live biometric verification is required before dispatching the payment OTP.',
+    railLabel: 'Card Network',
+    railEdahabia: 'Edahabia (Algérie Poste)',
+    railCib: 'CIB (SATIM)',
+    cardNumberLabel: 'Card Number (16 digits)',
+    cardNumberPlaceholderEdahabia: '6280 0014 8821 4824',
+    cardNumberPlaceholderCib: '5022 0014 8821 9042',
+    cardNumberHint: 'This store never stores your card details — verified directly through ShieldCode 3D-Secure.',
+    cardNumberErr: 'Enter a valid 16-digit card number (starting with 6280 for Edahabia).',
+    expiryLabel: 'Expiry',
+    cvvLabel: 'CVV2',
+    cardHolderLabel: 'Name on Card (optional)',
+    cardHolderPlaceholder: 'As printed on card',
+    payBtn: 'Pay & Place Order',
+    opening: 'Contacting card issuer (ShieldCode 3D-Secure)…',
+    notShieldedTitle: 'Card not enrolled in ShieldCode Face Shield',
+    notShieldedDesc:
+      'No biometric face shield matches these card details yet. Shield your card first in the Edahabia Card Shield portal.',
+    setupCardBtn: 'Shield Card Now',
+    shieldBanner:
+      'This card is protected by ShieldCode — live 3D Face ID verification is required by the card issuer before dispatching any OTP.',
     retry: 'Could not confirm the match due to light or movement. You have one retry for this order.',
     rescan: 'Scan again',
-    blockedTitle: 'Payment blocked to protect your card',
-    blocked: 'Live face did not match the cardholder. No OTP code was issued and a security alert was dispatched to the card owner.',
-    code: 'Enter payment confirmation code (6 digits)',
+    blockedTitle: 'Payment Blocked — Cardholder Mismatch!',
+    blocked:
+      'Live face does not match the registered card owner! No OTP code was issued and an instant breach alert was sent to the cardholder.',
+    code: 'Enter 6-digit payment OTP sent to cardholder email',
     next: 'Confirm & Place Order',
     checking: 'Verifying code…',
     expired: 'The code expired. Start a new checkout.',
-    sentDirect: 'Stamped payment OTP sent directly to the cardholder email:',
+    sentDirect: 'Stamped payment OTP sent directly to cardholder email:',
     sentCheckInbox: 'Open your email app, verify your personal Anti-Phishing stamp, and enter the 6-digit code below.',
     gatewayMissing: 'Real email delivery (Resend or Gmail) is not connected yet.',
-    gatewayHint: 'To deliver OTP codes straight to your real email inbox without displaying them here, connect Resend (1 key) or Gmail once in Vault.',
+    gatewayHint: 'Connect Resend (1 key) or Gmail once in Vault so OTP codes arrive straight in your real inbox.',
     connectGmailBtn: 'Connect Email Now (Resend / Gmail)',
-    sentDemo: 'Payment code issued after live face match. Check your registered email and enter the code below.',
-    restart: 'Back to order details',
+    sentDemo: 'Payment code issued after live face match. Check the registered email and enter the code below.',
+    restart: 'Back to payment details',
     close: 'Close',
     approved: 'Order Confirmed!',
     receiptSub: 'Payment verified via live face biometrics and stamped OTP. Your order is being prepared.',
     ref: 'Order reference',
     recipient: 'Recipient',
-    steps: ['Order', 'Face Shield', 'OTP', 'Confirmed'],
+    steps: ['Card Details', 'Face Shield', 'OTP', 'Confirmed'],
   },
 } as const
+
+function formatSpaced16(raw: string): string {
+  return normalizeDigits(raw)
+    .slice(0, 16)
+    .replace(/(.{4})/g, '$1 ')
+    .trim()
+}
+
+function formatExpiry(raw: string): string {
+  const d = normalizeDigits(raw).slice(0, 4)
+  if (d.length <= 2) return d
+  return `${d.slice(0, 2)}/${d.slice(2)}`
+}
+
+async function sha256Pan(digits: string): Promise<string | undefined> {
+  if (!/^[0-9]{16}$/.test(digits) || typeof window === 'undefined' || !window.crypto?.subtle) return undefined
+  const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(`shieldcode:pan:v1:${digits}`))
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+}
 
 export function CheckoutModal({ product, onClose }: { product: Product; onClose: () => void }) {
   const { locale, dir } = useI18n()
   const isAr = locale === 'ar'
   const t = isAr ? copy.ar : copy.en
-  const cards = useCards()
   const action = useBioAction()
 
-  const [customerName, setCustomerName] = useState(isAr ? 'هشام بن شيخ' : 'Hichem Benchikh')
+  // Blind merchant form state — store has ZERO access to user's saved bank cards!
+  const [customerName, setCustomerName] = useState('')
   const [wilaya, setWilaya] = useState<string>(WILAYAS_AR[0])
-  const [picked, setPicked] = useState('')
+  const [rail, setRail] = useState<CardRail>('edahabia')
+  const [cardNumber, setCardNumber] = useState('')
+  const [expiry, setExpiry] = useState('')
+  const [cvv, setCvv] = useState('')
+  const [cardHolder, setCardHolder] = useState('')
+
   const [phase, setPhase] = useState<Phase>({ kind: 'choose' })
   const [pending, setPending] = useState(false)
   const [code, setCode] = useState('')
   const [inboxInfo, setInboxInfo] = useState<InboxPayload | null>(null)
+  const [notShieldedLast4, setNotShieldedLast4] = useState<string | null>(null)
 
-  const enrolled = cards.data?.cards.filter((c) => c.enrolledAt) ?? []
-  const card = enrolled.find((c) => c.id === picked) ?? enrolled[0]
+  const rawDigits = normalizeDigits(cardNumber)
+  const validPan =
+    rawDigits.length === 16 && (rail !== 'edahabia' || rawDigits.startsWith('6280'))
+  const validExpiry = /^(0[1-9]|1[0-2])\/\d{2}$/.test(expiry)
+  const validCvv = /^[0-9]{3}$/.test(cvv)
+  const canPay = customerName.trim().length >= 2 && validPan && validExpiry && validCvv
+
   const ttl = useSecondsLeft(phase.kind === 'otp' ? phase.session.expiresAt : undefined)
-  const activeStep = phase.kind === 'choose' ? 0 : phase.kind === 'otp' ? 2 : phase.kind === 'verified' ? 3 : 1
+  const activeStep =
+    phase.kind === 'choose' ? 0 : phase.kind === 'otp' ? 2 : phase.kind === 'verified' ? 3 : 1
   const displayAmount =
     phase.kind === 'verified'
       ? phase.receipt.amountDzd
@@ -173,19 +235,33 @@ export function CheckoutModal({ product, onClose }: { product: Product; onClose:
     setPending(false)
     setCode('')
     setInboxInfo(null)
+    setNotShieldedLast4(null)
   }
 
   function startCheckout(retryOf?: string) {
-    if (!card) return
+    if (!canPay) return
+    setNotShieldedLast4(null)
     return action.run(async (signal) => {
-      const session = await bioFetch<CaptureSession>('/api/checkout', signal, {
-        productId: product.id,
-        cardId: card.id,
-        ...(retryOf ? { retryOf } : {}),
-      })
-      if (session.state !== 'capture' || session.demo !== cards.data?.demo) throw new BioIssue('UNAVAILABLE')
-      setPending(false)
-      setPhase({ kind: 'scan', session })
+      const last4 = rawDigits.slice(-4)
+      const panHash = rawDigits.length === 16 ? await sha256Pan(rawDigits) : undefined
+      try {
+        const session = await bioFetch<CaptureSession>('/api/checkout', signal, {
+          productId: product.id,
+          rail,
+          last4,
+          ...(panHash ? { panHash } : {}),
+          ...(retryOf ? { retryOf } : {}),
+        })
+        if (session.state !== 'capture') throw new BioIssue('UNAVAILABLE')
+        setPending(false)
+        setPhase({ kind: 'scan', session })
+      } catch (err) {
+        if (err instanceof BioIssue && err.code === 'ENROLLMENT_REQUIRED') {
+          setNotShieldedLast4(last4)
+          return
+        }
+        throw err
+      }
     })
   }
 
@@ -204,13 +280,12 @@ export function CheckoutModal({ product, onClose }: { product: Product; onClose:
       else if (result.state === 'biometric_failed') setPhase({ kind: 'blocked' })
       else if (result.state === 'otp_sent' && result.demo === session.demo) {
         setPhase({ kind: 'otp', session: result })
-        // Pre-fetch local inbox metadata (email delivery status & preview link) in demo mode
         if (result.demo) {
           try {
             const info = await bioFetch<InboxPayload>(`${BIO_API}/demo-inbox?id=${encodeURIComponent(result.id)}`, signal)
             if (info.demo) setInboxInfo(info)
           } catch {
-            // Optional prefetch; user can still click Show Code button
+            // Optional metadata fetch
           }
         }
       } else {
@@ -252,7 +327,7 @@ export function CheckoutModal({ product, onClose }: { product: Product; onClose:
         onEscapeKeyDown={(e) => {
           if (isScanning) e.preventDefault()
         }}
-        className="max-h-[min(92dvh,54rem)] overflow-y-auto motion-reduce:animate-none"
+        className="max-h-[min(92dvh,56rem)] overflow-y-auto motion-reduce:animate-none"
       >
         <header className="flex items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
@@ -260,7 +335,7 @@ export function CheckoutModal({ product, onClose }: { product: Product; onClose:
               <ShoppingBag className="size-5 shrink-0 text-primary" aria-hidden="true" />
               {t.title}
             </DialogTitle>
-            <DialogDescription>{t.subtitle}</DialogDescription>
+            <DialogDescription className="text-xs">{t.subtitle}</DialogDescription>
           </div>
           <DialogClose asChild>
             <Button type="button" size="icon" variant="ghost" aria-label={t.close}>
@@ -269,7 +344,7 @@ export function CheckoutModal({ product, onClose }: { product: Product; onClose:
           </DialogClose>
         </header>
 
-        {/* Order Item Summary */}
+        {/* Order Summary */}
         <div className="flex items-center gap-3 rounded-xl border bg-muted/40 p-3">
           <img
             src={product.image}
@@ -287,8 +362,8 @@ export function CheckoutModal({ product, onClose }: { product: Product; onClose:
           </bdi>
         </div>
 
-        {/* Clean 4-Step Progress Bar */}
-        <ol className="grid grid-cols-4 gap-1 text-center text-xs" aria-label={t.title}>
+        {/* 4-Step Progress Bar */}
+        <ol className="grid grid-cols-4 gap-1 text-center text-[11px] sm:text-xs" aria-label={t.title}>
           {t.steps.map((name, i) => (
             <li
               key={name}
@@ -306,123 +381,211 @@ export function CheckoutModal({ product, onClose }: { product: Product; onClose:
           ))}
         </ol>
 
-        {/* STEP 1: Natural Store Checkout Form */}
+        {/* STEP 1: Blind External Store Payment Form (Customer Types Card Info!) */}
         {phase.kind === 'choose' && (
-          <section className="space-y-4">
-            {cards.loading ? (
-              <p role="status" className="text-sm text-muted-foreground">
-                {t.loading}
-              </p>
-            ) : cards.issue ? (
-              <div className="space-y-3">
-                <p role="alert" className="text-sm text-destructive">
-                  {issueText(cards.issue, isAr)}
-                </p>
-                {cards.issue === 'SIGN_IN_REQUIRED' ? (
-                  <Button asChild>
-                    <Link href="/login">{t.signIn}</Link>
-                  </Button>
-                ) : (
-                  <Button type="button" onClick={cards.refresh} variant="outline">
-                    {t.refresh}
-                  </Button>
-                )}
-              </div>
-            ) : !card ? (
-              <div className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
-                <p className="text-sm leading-relaxed">{t.noCards}</p>
-                <Button asChild>
-                  <Link href="/edahabia">{t.setup}</Link>
-                </Button>
-              </div>
-            ) : (
-              <form
-                className="space-y-3.5"
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  void startCheckout()
-                }}
-              >
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="grid gap-1.5 text-xs font-semibold">
-                    <span className="inline-flex items-center gap-1.5">
-                      <User className="size-3.5 text-primary" />
-                      {t.customerName}
-                    </span>
-                    <input
-                      type="text"
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder={t.customerPlaceholder}
-                      className="w-full rounded-lg border bg-background px-3 py-2 text-base sm:text-sm focus-visible:outline-2 focus-visible:outline-primary"
-                    />
-                  </label>
+          <form
+            className="space-y-3.5"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void startCheckout()
+            }}
+          >
+            {/* Delivery details */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="grid gap-1 text-xs font-bold">
+                <span className="inline-flex items-center gap-1.5">
+                  <User className="size-3.5 text-primary" aria-hidden="true" />
+                  {t.customerName}
+                </span>
+                <input
+                  type="text"
+                  required
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  placeholder={t.customerPlaceholder}
+                  className="w-full rounded-lg border bg-background px-3 py-2 text-base sm:text-sm focus-visible:outline-2 focus-visible:outline-primary"
+                />
+              </label>
 
-                  <label className="grid gap-1.5 text-xs font-semibold">
-                    <span className="inline-flex items-center gap-1.5">
-                      <MapPin className="size-3.5 text-primary" />
-                      {t.wilayaLabel}
-                    </span>
-                    <select
-                      value={wilaya}
-                      onChange={(e) => setWilaya(e.target.value)}
-                      className="w-full rounded-lg border bg-background px-3 py-2 text-base sm:text-sm focus-visible:outline-2 focus-visible:outline-primary"
-                    >
-                      {WILAYAS_AR.map((w) => (
-                        <option key={w} value={w}>
-                          {w}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
-
-                <label className="grid gap-1.5 text-xs font-semibold">
-                  <span className="inline-flex items-center gap-1.5">
-                    <CreditCard className="size-3.5 text-primary" aria-hidden="true" />
-                    {t.method}
-                  </span>
-                  <select
-                    value={card.id}
-                    disabled={action.busy}
-                    onChange={(event) => {
-                      setPicked(event.target.value)
-                      action.clear()
-                    }}
-                    className="block w-full min-w-0 rounded-lg border bg-background p-2.5 text-base sm:text-sm focus-visible:outline-2 focus-visible:outline-primary"
-                  >
-                    {enrolled.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.label} · {item.rail === 'edahabia' ? '6280 ••••' : '••••'} {item.last4}
-                        {item.emailMasked ? ` (${item.emailMasked})` : ''}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <Button
-                  type="submit"
-                  size="lg"
-                  disabled={action.busy}
-                  className="w-full min-h-12 text-sm font-bold"
+              <label className="grid gap-1 text-xs font-bold">
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin className="size-3.5 text-primary" aria-hidden="true" />
+                  {t.wilayaLabel}
+                </span>
+                <select
+                  value={wilaya}
+                  onChange={(e) => setWilaya(e.target.value)}
+                  className="w-full rounded-lg border bg-background px-3 py-2 text-base sm:text-sm focus-visible:outline-2 focus-visible:outline-primary"
                 >
-                  <ShoppingBag className="size-4 me-2" />
-                  {action.busy
-                    ? t.opening
-                    : `${t.payBtn} — ${formatDzd(displayAmount, locale)}`}
+                  {WILAYAS_AR.map((w) => (
+                    <option key={w} value={w}>
+                      {w}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            {/* Card Network Selector */}
+            <div className="space-y-1.5">
+              <span className="block text-xs font-bold">{t.railLabel}</span>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRail('edahabia')
+                    setNotShieldedLast4(null)
+                    action.clear()
+                  }}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-extrabold transition-all ${
+                    rail === 'edahabia'
+                      ? 'border-amber-500 bg-amber-500/12 text-foreground ring-1 ring-amber-500'
+                      : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <CreditCard className="size-4 text-amber-500 shrink-0" />
+                  <span className="truncate">{t.railEdahabia}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRail('cib')
+                    setNotShieldedLast4(null)
+                    action.clear()
+                  }}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-extrabold transition-all ${
+                    rail === 'cib'
+                      ? 'border-sky-500 bg-sky-500/12 text-foreground ring-1 ring-sky-500'
+                      : 'border-border bg-background text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <CreditCard className="size-4 text-sky-500 shrink-0" />
+                  <span className="truncate">{t.railCib}</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Card Number (Manual Entry — Blind Merchant!) */}
+            <label className="grid gap-1 text-xs font-bold">
+              <span className="inline-flex items-center gap-1.5">
+                <CreditCard className="size-3.5 text-primary" aria-hidden="true" />
+                {t.cardNumberLabel}
+              </span>
+              <input
+                type="text"
+                inputMode="numeric"
+                dir="ltr"
+                required
+                autoComplete="cc-number"
+                value={cardNumber}
+                onChange={(e) => {
+                  setCardNumber(formatSpaced16(e.target.value))
+                  setNotShieldedLast4(null)
+                  action.clear()
+                }}
+                placeholder={
+                  rail === 'edahabia' ? t.cardNumberPlaceholderEdahabia : t.cardNumberPlaceholderCib
+                }
+                className="w-full rounded-lg border bg-background px-3 py-2.5 font-mono text-base sm:text-sm tracking-wider focus-visible:outline-2 focus-visible:outline-primary"
+              />
+              {cardNumber.length > 0 && !validPan && (
+                <span className="text-[11px] font-semibold text-destructive">{t.cardNumberErr}</span>
+              )}
+            </label>
+
+            {/* Expiry + CVV2 + Cardholder Name */}
+            <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5">
+              <label className="sm:col-span-4 grid gap-1 text-xs font-bold">
+                <span className="inline-flex items-center gap-1">
+                  <Calendar className="size-3.5 text-primary" aria-hidden="true" />
+                  {t.expiryLabel}
+                </span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  dir="ltr"
+                  maxLength={5}
+                  required
+                  autoComplete="cc-exp"
+                  value={expiry}
+                  onChange={(e) => setExpiry(formatExpiry(e.target.value))}
+                  placeholder="09/28"
+                  className="w-full rounded-lg border bg-background px-3 py-2 text-center font-mono text-base sm:text-sm focus-visible:outline-2 focus-visible:outline-primary"
+                />
+              </label>
+
+              <label className="sm:col-span-3 grid gap-1 text-xs font-bold">
+                <span className="inline-flex items-center gap-1">
+                  <Lock className="size-3.5 text-primary" aria-hidden="true" />
+                  {t.cvvLabel}
+                </span>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  dir="ltr"
+                  maxLength={3}
+                  required
+                  autoComplete="cc-csc"
+                  value={cvv}
+                  onChange={(e) => setCvv(normalizeDigits(e.target.value).slice(0, 3))}
+                  placeholder="•••"
+                  className="w-full rounded-lg border bg-background px-3 py-2 text-center font-mono text-base sm:text-sm focus-visible:outline-2 focus-visible:outline-primary"
+                />
+              </label>
+
+              <label className="col-span-2 sm:col-span-5 grid gap-1 text-xs font-bold">
+                <span>{t.cardHolderLabel}</span>
+                <input
+                  type="text"
+                  autoComplete="cc-name"
+                  value={cardHolder}
+                  onChange={(e) => setCardHolder(e.target.value)}
+                  placeholder={t.cardHolderPlaceholder}
+                  className="w-full rounded-lg border bg-background px-3 py-2 text-base sm:text-sm focus-visible:outline-2 focus-visible:outline-primary"
+                />
+              </label>
+            </div>
+
+            <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
+              <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-emerald-600" />
+              <span>{t.cardNumberHint}</span>
+            </p>
+
+            {/* Card Not Shielded Notice */}
+            {notShieldedLast4 && (
+              <div className="space-y-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs leading-relaxed">
+                <p className="flex items-center gap-1.5 font-extrabold text-amber-800 dark:text-amber-300">
+                  <ShieldAlert className="size-4 shrink-0" />
+                  <span>
+                    {t.notShieldedTitle} (•••• {notShieldedLast4})
+                  </span>
+                </p>
+                <p className="text-foreground/80">{t.notShieldedDesc}</p>
+                <Button asChild size="sm" variant="outline" className="w-full font-bold">
+                  <Link href="/edahabia">{t.setupCardBtn}</Link>
                 </Button>
-              </form>
+              </div>
             )}
-          </section>
+
+            <Button
+              type="submit"
+              size="lg"
+              className="w-full min-h-12 font-extrabold gap-2"
+              disabled={action.busy || !canPay}
+            >
+              <ShoppingBag className="size-4" aria-hidden="true" />
+              {action.busy ? t.opening : `${t.payBtn} — ${formatDzd(product.price, locale)}`}
+            </Button>
+          </form>
         )}
 
-        {/* STEP 2: Automatic Biometric Card Protection Gate */}
+        {/* STEP 2: Bank 3D-Secure Biometric Face Gate */}
         {phase.kind === 'scan' && (
           <div className="space-y-3">
-            <p className="flex items-start gap-2 rounded-xl border border-teal-500/30 bg-teal-500/10 p-3 text-xs leading-relaxed text-foreground">
-              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-teal-600" />
+            <div className="flex items-start gap-2.5 rounded-xl border border-primary/25 bg-primary/5 p-3 text-xs leading-relaxed text-foreground">
+              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
               <span>{t.shieldBanner}</span>
-            </p>
+            </div>
             <CaptureStep
               key={phase.session.id}
               session={phase.session}
@@ -434,19 +597,22 @@ export function CheckoutModal({ product, onClose }: { product: Product; onClose:
           </div>
         )}
 
-        {/* Retry Gray Zone */}
         {phase.kind === 'retry' && (
-          <section className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
-            <p role="status" className="text-sm leading-relaxed">
+          <section className="space-y-3">
+            <p role="alert" className="text-sm leading-relaxed text-amber-700 dark:text-amber-300">
               {t.retry}
             </p>
-            <Button type="button" disabled={action.busy} onClick={() => void startCheckout(phase.retryOf)}>
+            <Button
+              type="button"
+              className="w-full"
+              disabled={action.busy}
+              onClick={() => void startCheckout(phase.retryOf)}
+            >
               {action.busy ? t.opening : t.rescan}
             </Button>
           </section>
         )}
 
-        {/* Blocked / Face Mismatch */}
         {phase.kind === 'blocked' && (
           <section
             role="alert"
@@ -460,7 +626,7 @@ export function CheckoutModal({ product, onClose }: { product: Product; onClose:
           </section>
         )}
 
-        {/* STEP 3: Email OTP Verification */}
+        {/* STEP 3: Real Email OTP Verification */}
         {phase.kind === 'otp' && (
           <form
             className="space-y-4"
@@ -503,8 +669,8 @@ export function CheckoutModal({ product, onClose }: { product: Product; onClose:
                   <span>
                     {!ttl
                       ? t.expired
-                      : inboxInfo?.emailMasked || card?.emailMasked
-                      ? `${t.sentDirect} ${inboxInfo?.emailMasked || card?.emailMasked}`
+                      : inboxInfo?.emailMasked
+                      ? `${t.sentDirect} ${inboxInfo.emailMasked}`
                       : t.sentDemo}
                   </span>
                 </p>

@@ -16,6 +16,7 @@ import {
   ShoppingBag,
   Smartphone,
   Sparkles,
+  Trash2,
   User,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -52,7 +53,9 @@ const copy = {
     title: 'درع البطاقة الذهبية و CIB بالتحقق البيومتري',
     intro:
       'تحقق من ملكية بطاقتك بنفس معايير بريد الجزائر (BaridiMob / ECCP) ثم اربطها ببصمة وجهك الحية (Face ID) لمنع إصدار أي رمز OTP لأي شخص غيرك.',
-    active: 'محصّنة ببصمة الوجه',
+    active: 'محصّنة ودائمة (Face ID)',
+    unshieldBtn: 'إلغاء التحصين',
+    unshielding: 'جارٍ الإلغاء…',
     inactive: 'غير محصّنة بعد',
     loading: 'جارٍ تحميل بطاقاتك…',
     empty: 'لا توجد بطاقات متاحة حالياً.',
@@ -106,7 +109,9 @@ const copy = {
     title: 'Biometric Card Shield (Edahabia & CIB)',
     intro:
       'Verify card ownership with Algérie Poste (BaridiMob / ECCP) standards, then lock your card with live 3D Face ID so no payment OTP can ever be issued without your face.',
-    active: 'Face ID Shielded',
+    active: 'Shielded & Persisted (Face ID)',
+    unshieldBtn: 'Remove Shield',
+    unshielding: 'Removing…',
     inactive: 'Shield Not Active',
     loading: 'Loading your cards…',
     empty: 'No cards available.',
@@ -193,6 +198,14 @@ function isValidExpiry(exp: string): boolean {
   const year = 2000 + Number(m[2])
   if (month < 1 || month > 12) return false
   return year >= 2026 && year <= 2036
+}
+
+async function sha256Pan(digits: string): Promise<string | undefined> {
+  if (!/^[0-9]{16}$/.test(digits) || typeof window === 'undefined' || !window.crypto?.subtle) return undefined
+  const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(`shieldcode:pan:v1:${digits}`))
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
 }
 
 function maskCcp(acct: string, key: string): string | undefined {
@@ -328,6 +341,7 @@ function Enrollment({
     return action.run(async (signal) => {
       setPending(false)
       const ccpMasked = maskCcp(ccpNumber, ccpKey)
+      const panHash = panMode === 'full16' ? await sha256Pan(rawPanDigits) : undefined
       const result = await bioFetch<ScanResult>(`${BIO_API}/enroll`, signal, {
         token: session.token,
         seal: seal.trim(),
@@ -340,6 +354,7 @@ function Enrollment({
               phoneMasked: dzPhone.masked,
               ...(dzPhone.operator ? { operator: dzPhone.operator } : {}),
               ...(ccpMasked ? { ccpMasked } : {}),
+              ...(panHash ? { panHash } : {}),
             }
           : {}),
       })
@@ -804,7 +819,27 @@ export function EdahabiaCardShield() {
   const audit = useBioAction()
   const [picked, setPicked] = useState('')
   const [done, setDone] = useState(false)
+  const [unshieldId, setUnshieldId] = useState<string | null>(null)
   const [history, setHistory] = useState<HistoryResult['history']>()
+
+  const handleUnshield = async (cardId: string) => {
+    setUnshieldId(cardId)
+    try {
+      const res = await fetch(`${BIO_API}/cards`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ cardId }),
+      })
+      if (res.ok) {
+        setDone(false)
+        setPicked(cardId)
+        cards.refresh()
+      }
+    } finally {
+      setUnshieldId(null)
+    }
+  }
 
   // Auto-select the first unshielded card so the Algérie Poste verification form is ready immediately
   useEffect(() => {
@@ -936,12 +971,27 @@ export function EdahabiaCardShield() {
                       </div>
 
                       {card.enrolledAt ? (
-                        <Button asChild variant="outline" size="sm" className="font-bold gap-1.5">
-                          <Link href="/store">
-                            <ShoppingBag className="size-3.5" />
-                            {t.openStore}
-                          </Link>
-                        </Button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button asChild variant="outline" size="sm" className="font-bold gap-1.5">
+                            <Link href="/store">
+                              <ShoppingBag className="size-3.5" />
+                              {t.openStore}
+                            </Link>
+                          </Button>
+                          {cards.data?.demo && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={unshieldId === card.id}
+                              onClick={() => void handleUnshield(card.id)}
+                              className="text-xs font-bold text-muted-foreground hover:text-destructive gap-1"
+                            >
+                              <Trash2 className="size-3.5" />
+                              <span>{unshieldId === card.id ? t.unshielding : t.unshieldBtn}</span>
+                            </Button>
+                          )}
+                        </div>
                       ) : (
                         <Button
                           type="button"

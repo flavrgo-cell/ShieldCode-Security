@@ -45,3 +45,4 @@ _bmad-output/
 
 # Local-only Face API demo assets (see docs/biometric-checkout.md)
 /public/biometric-demo/
+.shieldcode-biometric-vault.json
