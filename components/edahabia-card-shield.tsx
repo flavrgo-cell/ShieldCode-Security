@@ -37,6 +37,8 @@ import {
   BIO_API,
   BioIssue,
   bioFetch,
+  hashCardExpiry,
+  hashCardPan,
   issueText,
   useBioAction,
   useCards,
@@ -200,14 +202,6 @@ function isValidExpiry(exp: string): boolean {
   return year >= 2026 && year <= 2036
 }
 
-async function sha256Pan(digits: string): Promise<string | undefined> {
-  if (!/^[0-9]{16}$/.test(digits) || typeof window === 'undefined' || !window.crypto?.subtle) return undefined
-  const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(`shieldcode:pan:v1:${digits}`))
-  return Array.from(new Uint8Array(buf))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('')
-}
-
 function maskCcp(acct: string, key: string): string | undefined {
   const a = normalizeDigits(acct)
   const k = normalizeDigits(key)
@@ -341,7 +335,10 @@ function Enrollment({
     return action.run(async (signal) => {
       setPending(false)
       const ccpMasked = maskCcp(ccpNumber, ccpKey)
-      const panHash = panMode === 'full16' ? await sha256Pan(rawPanDigits) : undefined
+      const [panHash, expiryHash] = await Promise.all([
+        panMode === 'full16' ? hashCardPan(rawPanDigits) : Promise.resolve(undefined),
+        hashCardExpiry(card.rail, edahabiaCheck.last4, expiry),
+      ])
       const result = await bioFetch<ScanResult>(`${BIO_API}/enroll`, signal, {
         token: session.token,
         seal: seal.trim(),
@@ -355,6 +352,7 @@ function Enrollment({
               ...(dzPhone.operator ? { operator: dzPhone.operator } : {}),
               ...(ccpMasked ? { ccpMasked } : {}),
               ...(panHash ? { panHash } : {}),
+              ...(expiryHash ? { expiryHash } : {}),
             }
           : {}),
       })
@@ -870,6 +868,22 @@ export function EdahabiaCardShield() {
         <p className="max-w-2xl text-xs sm:text-sm leading-relaxed text-muted-foreground">
           {t.intro}
         </p>
+        {cards.data?.persistentBackend && (
+          <p className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/8 px-3 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+            <span className="size-1.5 rounded-full bg-emerald-500" />
+            {cards.data.persistentBackend === 'supabase'
+              ? isAr
+                ? 'حفظ سحابي دائم عبر Supabase PostgreSQL (يعمل عبر جميع الأجهزة)'
+                : 'Persistent Cloud Vault via Supabase PostgreSQL'
+              : cards.data.persistentBackend === 'local_file'
+              ? isAr
+                ? 'خزنة محلية مشفّرة دائمة عبر الأجهزة'
+                : 'Encrypted Local Persistent Vault'
+              : isAr
+              ? 'وضع الذاكرة — طبّق scripts/007_biometric_pfe_vault.sql في Supabase لحفظ دائم عبر إعادة التشغيل'
+              : 'In-memory vault — run scripts/007_biometric_pfe_vault.sql in Supabase for full persistence'}
+          </p>
+        )}
       </header>
 
       {done && (

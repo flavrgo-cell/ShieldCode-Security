@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { isLocalBiometricDemo } from "@/lib/biometrics/demo-mode";
+import { isInteractiveBiometricsAllowed } from "@/lib/biometrics/demo-mode";
 import { PrivateRoute } from "@/components/auth/private-route";
 import { SaasGlassShell } from "@/components/saas-glass-shell";
 import { EdahabiaCardShield } from "@/components/edahabia-card-shield";
@@ -10,7 +10,7 @@ export const metadata = {
 };
 
 export default async function EdahabiaPage() {
-  const localDemo = isLocalBiometricDemo((await headers()).get("host"));
+  const showcase = isInteractiveBiometricsAllowed((await headers()).get("host"));
   const page = <SaasGlassShell><EdahabiaCardShield /></SaasGlassShell>;
-  return localDemo ? page : <PrivateRoute>{page}</PrivateRoute>;
+  return showcase ? page : <PrivateRoute>{page}</PrivateRoute>;
 }

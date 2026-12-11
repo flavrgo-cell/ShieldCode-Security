@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { SupabaseClient } from '@supabase/supabase-js'
@@ -7,6 +7,10 @@ import { BioError, CHALLENGE_MS, MAX_ATTEMPTS, RATE_WINDOW_MS, RESULT_COOLDOWN_M
 
 const ATTEMPTS = 'checkout_biometric_otps'
 const CARDS = 'shield_biometric_cards'
+const PFE_CARDS = 'shield_pfe_biometric_cards'
+const PFE_ATTEMPTS = 'shield_pfe_biometric_attempts'
+const PFE_SHARED_OWNER = '00000000-0000-4000-8000-534849454c44'
+
 export class SupabaseBiometricStore implements Store {
   constructor(private readonly db: SupabaseClient) {}
   private check(error: unknown) { if (error) throw new BioError('VAULT_UNAVAILABLE', 503) }
@@ -56,6 +60,45 @@ export type CardMeta = {
   operator?: string
   ccpMasked?: string
   panHash?: string
+  expiryHash?: string
+}
+
+export type CardLookupResult =
+  | { status: 'matched'; card: Instrument }
+  | { status: 'expiry_mismatch' }
+  | { status: 'not_found' }
+
+export interface ShowcaseStore extends Store {
+  readonly backendKind: 'supabase' | 'local_file' | 'memory'
+  getCardMeta(owner: string, cardId: string): Promise<CardMeta | undefined>
+  getEmail(owner: string, cardId: string): Promise<string | undefined>
+  setEmail(owner: string, cardId: string, email: string): Promise<void>
+  updateCardProfile(owner: string, cardId: string, patch: { last4?: string; label?: string; meta?: CardMeta }): Promise<void>
+  findShieldedCard(owner: string, rail: Rail, last4: string, panHash?: string, expiryHash?: string): Promise<CardLookupResult>
+  unshieldCard(owner: string, cardId: string): Promise<boolean>
+}
+
+function hashesEqual(a: string | undefined, b: string | undefined): boolean {
+  if (!a || !b || a.length !== b.length) return false
+  return timingSafeEqual(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'))
+}
+
+function matchShieldedCandidate(
+  candidates: Array<{ card: Instrument; meta?: CardMeta }>,
+  panHash?: string,
+  expiryHash?: string,
+): CardLookupResult {
+  if (candidates.length === 0) return { status: 'not_found' }
+  let seenExpiryMismatch = false
+  for (const { card, meta } of candidates) {
+    if (meta?.panHash && !hashesEqual(meta.panHash, panHash)) continue
+    if (meta?.expiryHash && !hashesEqual(meta.expiryHash, expiryHash)) {
+      seenExpiryMismatch = true
+      continue
+    }
+    return { status: 'matched', card }
+  }
+  return seenExpiryMismatch ? { status: 'expiry_mismatch' } : { status: 'not_found' }
 }
 
 type PersistedVaultFile = {
@@ -68,10 +111,14 @@ type PersistedVaultFile = {
 }
 
 const VAULT_FILE = () => path.join(process.cwd(), '.shieldcode-biometric-vault.json')
-const isPersistentDemo = () => process.env.SHIELD_BIOMETRIC_DEMO_TUNNEL === '1'
+const isSharedShowcaseEnv = () =>
+  process.env.SHIELD_BIOMETRIC_DEMO_TUNNEL === '1' || process.env.SHIELD_BIOMETRIC_PFE_DEMO === '1'
+const canPersistToDisk = () =>
+  process.env.SHIELD_BIOMETRIC_DEMO_TUNNEL === '1' && !process.env.VERCEL
 
-// State is deliberately process-local and available only in the explicit loopback development mode.
-export class DemoStore implements Store {
+// State is isolated in-memory for unit tests & loopback dev, or persisted to disk in LAN demo mode.
+export class DemoStore implements ShowcaseStore {
+  readonly backendKind: 'local_file' | 'memory' = canPersistToDisk() ? 'local_file' : 'memory'
   private readonly instruments = new Map<string, { seen: number; cards: Instrument[] }>()
   private readonly attempts = new Map<string, Attempt>()
   readonly cardEmails = new Map<string, string>()
@@ -83,41 +130,43 @@ export class DemoStore implements Store {
   vaultOwnerId?: string
   private persistedKeys?: Keys
 
-  initPersistentVault(fallbackKeys: Keys): { ownerId: string; keys: Keys } {
-    if (!isPersistentDemo()) return { ownerId: randomUUID(), keys: fallbackKeys }
+  initSharedVault(fallbackKeys: Keys): { ownerId: string; keys: Keys } {
+    if (!isSharedShowcaseEnv()) return { ownerId: randomUUID(), keys: fallbackKeys }
     if (this.vaultOwnerId && this.persistedKeys) {
       return { ownerId: this.vaultOwnerId, keys: this.persistedKeys }
     }
-    try {
-      const filePath = VAULT_FILE()
-      if (fs.existsSync(filePath)) {
-        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as PersistedVaultFile
-        if (
-          parsed?.version === 1 &&
-          typeof parsed.vaultOwnerId === 'string' &&
-          parsed.keys?.challenge && parsed.keys?.otp && parsed.keys?.vault &&
-          Array.isArray(parsed.cards) && parsed.cards.length > 0
-        ) {
-          const loadedKeys: Keys = {
-            challenge: Buffer.from(parsed.keys.challenge, 'hex'),
-            otp: Buffer.from(parsed.keys.otp, 'hex'),
-            vault: Buffer.from(parsed.keys.vault, 'hex'),
-          }
-          if (loadedKeys.challenge.length === 32 && loadedKeys.otp.length === 32 && loadedKeys.vault.length === 32) {
-            this.vaultOwnerId = parsed.vaultOwnerId
-            this.persistedKeys = loadedKeys
-            this.instruments.set(parsed.vaultOwnerId, { seen: Date.now(), cards: parsed.cards })
-            for (const [k, v] of Object.entries(parsed.emails ?? {})) this.cardEmails.set(k, v)
-            for (const [k, v] of Object.entries(parsed.meta ?? {})) this.cardMeta.set(k, v)
-            return { ownerId: parsed.vaultOwnerId, keys: loadedKeys }
+    if (canPersistToDisk()) {
+      try {
+        const filePath = VAULT_FILE()
+        if (fs.existsSync(filePath)) {
+          const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8')) as PersistedVaultFile
+          if (
+            parsed?.version === 1 &&
+            typeof parsed.vaultOwnerId === 'string' &&
+            parsed.keys?.challenge && parsed.keys?.otp && parsed.keys?.vault &&
+            Array.isArray(parsed.cards) && parsed.cards.length > 0
+          ) {
+            const loadedKeys: Keys = {
+              challenge: Buffer.from(parsed.keys.challenge, 'hex'),
+              otp: Buffer.from(parsed.keys.otp, 'hex'),
+              vault: Buffer.from(parsed.keys.vault, 'hex'),
+            }
+            if (loadedKeys.challenge.length === 32 && loadedKeys.otp.length === 32 && loadedKeys.vault.length === 32) {
+              this.vaultOwnerId = parsed.vaultOwnerId
+              this.persistedKeys = loadedKeys
+              this.instruments.set(parsed.vaultOwnerId, { seen: Date.now(), cards: parsed.cards })
+              for (const [k, v] of Object.entries(parsed.emails ?? {})) this.cardEmails.set(k, v)
+              for (const [k, v] of Object.entries(parsed.meta ?? {})) this.cardMeta.set(k, v)
+              return { ownerId: parsed.vaultOwnerId, keys: loadedKeys }
+            }
           }
         }
+      } catch {
+        // Ignore corrupted vault file and start fresh cleanly
       }
-    } catch {
-      // Ignore corrupted vault file and start fresh cleanly
     }
 
-    const ownerId = randomUUID()
+    const ownerId = process.env.SHIELD_BIOMETRIC_PFE_DEMO === '1' ? PFE_SHARED_OWNER : randomUUID()
     const keys: Keys = {
       challenge: fallbackKeys.challenge.length === 32 ? fallbackKeys.challenge : randomBytes(32),
       otp: fallbackKeys.otp.length === 32 ? fallbackKeys.otp : randomBytes(32),
@@ -131,7 +180,7 @@ export class DemoStore implements Store {
   }
 
   persistVault() {
-    if (!isPersistentDemo() || !this.vaultOwnerId || !this.persistedKeys) return
+    if (!canPersistToDisk() || !this.vaultOwnerId || !this.persistedKeys) return
     const owner = this.vaultOwnerId
     const cards = this.instruments.get(owner)?.cards ?? []
     const emails: Record<string, string> = {}
@@ -164,15 +213,15 @@ export class DemoStore implements Store {
     const remove = (id: string) => {
       if (this.vaultOwnerId && id === this.vaultOwnerId) return
       this.instruments.delete(id)
-      for (const [k,v] of this.attempts) if (v.owner_id === id) this.attempts.delete(k)
-      for (const [k,v] of this.inbox) if (v.owner === id) this.inbox.delete(k)
+      for (const [k, v] of this.attempts) if (v.owner_id === id) this.attempts.delete(k)
+      for (const [k, v] of this.inbox) if (v.owner === id) this.inbox.delete(k)
       for (const k of this.cardEmails.keys()) if (k.startsWith(`${id}:`)) this.cardEmails.delete(k)
       for (const k of this.cardMeta.keys()) if (k.startsWith(`${id}:`)) this.cardMeta.delete(k)
     }
-    const ttlMs = isPersistentDemo() ? 12 * 60 * 60_000 : 30 * 60_000
-    for (const [k,v] of this.instruments) if (v.seen + ttlMs < now) remove(k)
-    for (const [k,v] of this.inbox) if (v.expiry <= now) this.inbox.delete(k)
-    for (const [k,v] of this.attempts) if (Date.parse(v.created_at) + 60 * 60_000 <= now) this.attempts.delete(k)
+    const ttlMs = isSharedShowcaseEnv() ? 12 * 60 * 60_000 : 30 * 60_000
+    for (const [k, v] of this.instruments) if (v.seen + ttlMs < now) remove(k)
+    for (const [k, v] of this.inbox) if (v.expiry <= now) this.inbox.delete(k)
+    for (const [k, v] of this.attempts) if (Date.parse(v.created_at) + 60 * 60_000 <= now) this.attempts.delete(k)
     const current = this.instruments.get(owner)
     if (current) { current.seen = now; return }
     if (this.instruments.size >= 24) throw new BioError('ATTEMPTS_LIMIT', 429)
@@ -181,7 +230,13 @@ export class DemoStore implements Store {
         owner_id: owner, active: true, model: null, face_ciphertext: null, enrolled_at: null, issuer_ref: 'local-demo-only' }))
     this.instruments.set(owner, { seen: now, cards })
   }
-  updateCardProfile(owner: string, cardId: string, patch: { last4?: string; label?: string; meta?: CardMeta }) {
+  async getCardMeta(owner: string, cardId: string) { return this.cardMeta?.get(`${owner}:${cardId}`) }
+  async getEmail(owner: string, cardId: string) { return this.cardEmails?.get(`${owner}:${cardId}`) }
+  async setEmail(owner: string, cardId: string, email: string) {
+    this.cardEmails.set(`${owner}:${cardId}`, email)
+    this.persistVault()
+  }
+  async updateCardProfile(owner: string, cardId: string, patch: { last4?: string; label?: string; meta?: CardMeta }) {
     const cards = this.instruments.get(owner)?.cards
     const idx = cards?.findIndex(c => c.id === cardId && c.active) ?? -1
     if (!cards || idx < 0) return
@@ -196,21 +251,14 @@ export class DemoStore implements Store {
     }
     this.persistVault()
   }
-  findShieldedCard(owner: string, rail: Rail, last4: string, panHash?: string): Instrument | null {
+  async findShieldedCard(owner: string, rail: Rail, last4: string, panHash?: string, expiryHash?: string): Promise<CardLookupResult> {
     const cards = this.instruments.get(owner)?.cards ?? []
-    const candidates = cards.filter(c => c.active && Boolean(c.face_ciphertext) && c.rail === rail && c.last4 === last4)
-    if (candidates.length === 0) return null
-    for (const c of candidates) {
-      const storedHash = this.cardMeta?.get(`${owner}:${c.id}`)?.panHash
-      if (storedHash) {
-        if (panHash && storedHash === panHash) return c
-        continue
-      }
-      return c
-    }
-    return null
+    const candidates = cards
+      .filter(c => c.active && Boolean(c.face_ciphertext) && c.rail === rail && c.last4 === last4)
+      .map(card => ({ card, meta: this.cardMeta?.get(`${owner}:${card.id}`) }))
+    return matchShieldedCandidate(candidates, panHash, expiryHash)
   }
-  unshieldCard(owner: string, cardId: string): boolean {
+  async unshieldCard(owner: string, cardId: string): Promise<boolean> {
     const cards = this.instruments.get(owner)?.cards
     const idx = cards?.findIndex(c => c.id === cardId && c.active) ?? -1
     if (!cards || idx < 0) return false
@@ -234,7 +282,7 @@ export class DemoStore implements Store {
     const card = this.instruments.get(input.owner_id)?.cards.find(c => c.active && c.id === input.card_id)
     if (!card || (input.purpose === 'checkout') !== Boolean(card.face_ciphertext)) return null
     const all = [...this.attempts.values()]
-    const cap = process.env.SHIELD_BIOMETRIC_DEMO_TUNNEL === '1' ? 50 : MAX_ATTEMPTS
+    const cap = isSharedShowcaseEnv() ? 50 : MAX_ATTEMPTS
     if (all.filter(a => a.owner_id === input.owner_id && a.purpose === input.purpose && Date.parse(a.created_at) > now - RATE_WINDOW_MS).length >= cap) return null
     if (input.retry_of) {
       const p = this.attempts.get(input.retry_of)
@@ -276,5 +324,302 @@ export class DemoStore implements Store {
   }
   async audit(owner: string) {
     return [...this.attempts.values()].filter(r => r.owner_id === owner && r.purpose === 'checkout').reverse().slice(0, 24).map(auditItem)
+  }
+}
+
+type PfeCardRow = {
+  id: string; owner_id: string; rail: Rail; last4: string; label: string; active: boolean;
+  model: string | null; face_ciphertext: string | null; enrolled_at: string | null;
+  pan_hash: string | null; expiry_hash: string | null; holder_name: string | null;
+  phone_masked: string | null; operator: string | null; ccp_masked: string | null; owner_email: string | null;
+}
+
+function toInstrument(r: PfeCardRow): Instrument {
+  return {
+    id: r.id,
+    owner_id: r.owner_id,
+    rail: r.rail,
+    last4: r.last4,
+    label: r.label,
+    issuer_ref: 'pfe-supabase-vault',
+    active: r.active,
+    model: r.model,
+    face_ciphertext: r.face_ciphertext,
+    enrolled_at: r.enrolled_at,
+  }
+}
+
+function toCardMeta(r: PfeCardRow): CardMeta {
+  return {
+    ...(r.holder_name ? { holderName: r.holder_name } : {}),
+    ...(r.phone_masked ? { phoneMasked: r.phone_masked } : {}),
+    ...(r.operator ? { operator: r.operator } : {}),
+    ...(r.ccp_masked ? { ccpMasked: r.ccp_masked } : {}),
+    ...(r.pan_hash ? { panHash: r.pan_hash } : {}),
+    ...(r.expiry_hash ? { expiryHash: r.expiry_hash } : {}),
+  }
+}
+
+/**
+ * Persistent cross-lambda Vercel store backed by Supabase (`scripts/007_biometric_pfe_vault.sql`).
+ * Shares the enrolled biometric cards safely across browser refreshes and serverless cold starts.
+ */
+export class SupabasePfeVaultStore implements ShowcaseStore {
+  readonly backendKind = 'supabase' as const
+  private rowsCache = new Map<string, PfeCardRow[]>()
+
+  constructor(private readonly db: SupabaseClient) {}
+
+  private check(error: unknown) {
+    if (error) throw new BioError('VAULT_UNAVAILABLE', 503)
+  }
+
+  private async loadRows(owner: string): Promise<PfeCardRow[]> {
+    const { data, error } = await this.db
+      .from(PFE_CARDS)
+      .select('*')
+      .eq('owner_id', owner)
+      .eq('active', true)
+      .order('rail', { ascending: false })
+    this.check(error)
+    let rows = (data ?? []) as PfeCardRow[]
+    if (rows.length === 0) {
+      await this.db.from(PFE_CARDS).upsert([
+        { id: randomUUID(), owner_id: owner, rail: 'edahabia', last4: '4821', label: 'البطاقة الذهبية · بريد الجزائر' },
+        { id: randomUUID(), owner_id: owner, rail: 'cib', last4: '9042', label: 'البطاقة البنكية · CIB SATIM' },
+      ], { onConflict: 'owner_id,rail', ignoreDuplicates: true })
+      const retry = await this.db.from(PFE_CARDS).select('*').eq('owner_id', owner).eq('active', true).order('rail', { ascending: false })
+      this.check(retry.error)
+      rows = (retry.data ?? []) as PfeCardRow[]
+    }
+    this.rowsCache.set(owner, rows)
+    return rows
+  }
+
+  async cards(owner: string): Promise<Instrument[]> {
+    return (await this.loadRows(owner)).map(toInstrument)
+  }
+
+  async card(owner: string, id: string): Promise<Instrument | null> {
+    const { data, error } = await this.db
+      .from(PFE_CARDS)
+      .select('*')
+      .eq('id', id)
+      .eq('owner_id', owner)
+      .eq('active', true)
+      .maybeSingle()
+    this.check(error)
+    return data ? toInstrument(data as PfeCardRow) : null
+  }
+
+  async getCardMeta(owner: string, cardId: string): Promise<CardMeta | undefined> {
+    const cached = this.rowsCache.get(owner)?.find(r => r.id === cardId)
+    if (cached) return toCardMeta(cached)
+    const { data, error } = await this.db.from(PFE_CARDS).select('*').eq('id', cardId).eq('owner_id', owner).maybeSingle()
+    this.check(error)
+    return data ? toCardMeta(data as PfeCardRow) : undefined
+  }
+
+  async getEmail(owner: string, cardId: string): Promise<string | undefined> {
+    const cached = this.rowsCache.get(owner)?.find(r => r.id === cardId)
+    if (cached?.owner_email) return cached.owner_email
+    const { data, error } = await this.db.from(PFE_CARDS).select('owner_email').eq('id', cardId).eq('owner_id', owner).maybeSingle()
+    this.check(error)
+    return (data as { owner_email?: string | null } | null)?.owner_email ?? undefined
+  }
+
+  async setEmail(owner: string, cardId: string, email: string): Promise<void> {
+    const { error } = await this.db
+      .from(PFE_CARDS)
+      .update({ owner_email: email, updated_at: new Date().toISOString() })
+      .eq('id', cardId)
+      .eq('owner_id', owner)
+    this.check(error)
+    this.rowsCache.delete(owner)
+  }
+
+  async updateCardProfile(owner: string, cardId: string, patch: { last4?: string; label?: string; meta?: CardMeta }): Promise<void> {
+    const { error } = await this.db
+      .from(PFE_CARDS)
+      .update({
+        ...(patch.last4 && /^[0-9]{4}$/.test(patch.last4) ? { last4: patch.last4 } : {}),
+        ...(patch.label ? { label: patch.label } : {}),
+        ...(patch.meta?.holderName ? { holder_name: patch.meta.holderName } : {}),
+        ...(patch.meta?.phoneMasked ? { phone_masked: patch.meta.phoneMasked } : {}),
+        ...(patch.meta?.operator ? { operator: patch.meta.operator } : {}),
+        ...(patch.meta?.ccpMasked ? { ccp_masked: patch.meta.ccpMasked } : {}),
+        ...(patch.meta?.panHash ? { pan_hash: patch.meta.panHash } : {}),
+        ...(patch.meta?.expiryHash ? { expiry_hash: patch.meta.expiryHash } : {}),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', cardId)
+      .eq('owner_id', owner)
+    this.check(error)
+    this.rowsCache.delete(owner)
+  }
+
+  async findShieldedCard(owner: string, rail: Rail, last4: string, panHash?: string, expiryHash?: string): Promise<CardLookupResult> {
+    const rows = await this.loadRows(owner)
+    const candidates = rows
+      .filter(r => r.active && Boolean(r.face_ciphertext) && r.rail === rail && r.last4 === last4)
+      .map(r => ({ card: toInstrument(r), meta: toCardMeta(r) }))
+    return matchShieldedCandidate(candidates, panHash, expiryHash)
+  }
+
+  async unshieldCard(owner: string, cardId: string): Promise<boolean> {
+    const target = await this.card(owner, cardId)
+    if (!target) return false
+    const { error } = await this.db
+      .from(PFE_CARDS)
+      .update({
+        label: target.rail === 'edahabia' ? 'البطاقة الذهبية · بريد الجزائر' : 'البطاقة البنكية · CIB SATIM',
+        last4: target.rail === 'edahabia' ? '4821' : '9042',
+        model: null,
+        face_ciphertext: null,
+        enrolled_at: null,
+        pan_hash: null,
+        expiry_hash: null,
+        holder_name: null,
+        phone_masked: null,
+        operator: null,
+        ccp_masked: null,
+        owner_email: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', cardId)
+      .eq('owner_id', owner)
+    this.check(error)
+    this.rowsCache.delete(owner)
+    return true
+  }
+
+  async reserve(input: Reservation, now: number): Promise<Attempt | null> {
+    const card = await this.card(input.owner_id, input.card_id)
+    if (!card || (input.purpose === 'checkout') !== Boolean(card.face_ciphertext)) return null
+    const windowIso = new Date(now - RATE_WINDOW_MS).toISOString()
+    const { count, error: countErr } = await this.db
+      .from(PFE_ATTEMPTS)
+      .select('id', { count: 'exact', head: true })
+      .eq('owner_id', input.owner_id)
+      .eq('purpose', input.purpose)
+      .gt('created_at', windowIso)
+    this.check(countErr)
+    if ((count ?? 0) >= 50) return null
+
+    if (input.retry_of) {
+      const { data: prev, error: prevErr } = await this.db
+        .from(PFE_ATTEMPTS)
+        .select('*')
+        .eq('id', input.retry_of)
+        .eq('owner_id', input.owner_id)
+        .eq('browser_session', input.browser_session)
+        .eq('card_id', input.card_id)
+        .eq('purpose', 'checkout')
+        .eq('status', 'retry')
+        .is('retry_of', null)
+        .gt('expires_at', new Date(now).toISOString())
+        .maybeSingle()
+      this.check(prevErr)
+      if (!prev) return null
+    }
+
+    const row: Attempt = {
+      ...input,
+      id: randomUUID(),
+      created_at: new Date(now).toISOString(),
+      expires_at: new Date(now + CHALLENGE_MS).toISOString(),
+      vendor_id: null,
+      last_check_at: null,
+      profile_enrolled_at: card.enrolled_at,
+      status: 'reserved',
+      version: 0,
+      attempts_count: 0,
+      otp_hmac_sha256: null,
+      receipt: null,
+      liveness_verified: false,
+      biometric_distance: null,
+      verified_at: null,
+    }
+    const { error: insErr } = await this.db.from(PFE_ATTEMPTS).insert(row)
+    if (insErr && (insErr as { code?: string }).code === '23505') return null
+    this.check(insErr)
+    return row
+  }
+
+  async read(actor: Actor, id: string): Promise<Attempt | null> {
+    const { data, error } = await this.db
+      .from(PFE_ATTEMPTS)
+      .select('*')
+      .eq('id', id)
+      .eq('owner_id', actor.owner)
+      .eq('browser_session', actor.session)
+      .maybeSingle()
+    this.check(error)
+    return (data as Attempt | null) ?? null
+  }
+
+  async advance(old: Attempt, changes: Advance, now: number): Promise<Attempt | null> {
+    const claim = old.status === 'capture' && changes.status === 'checking'
+    if (claim && old.last_check_at && Date.parse(old.last_check_at) + RESULT_COOLDOWN_MS > now) return null
+    const card = await this.card(old.owner_id, old.card_id)
+    if (!card || card.enrolled_at !== old.profile_enrolled_at) return null
+
+    const patch: Record<string, unknown> = {
+      ...changes,
+      version: old.version + 1,
+      ...(claim ? { last_check_at: new Date(now).toISOString() } : {}),
+    }
+    const { data, error } = await this.db
+      .from(PFE_ATTEMPTS)
+      .update(patch)
+      .eq('id', old.id)
+      .eq('version', old.version)
+      .eq('status', old.status)
+      .gt('expires_at', new Date(now).toISOString())
+      .select('*')
+      .maybeSingle()
+    this.check(error)
+    return (data as Attempt | null) ?? null
+  }
+
+  async enroll(row: Attempt, model: string, encrypted: string, now: number): Promise<boolean> {
+    const nowIso = new Date(now).toISOString()
+    const { data: attData, error: attErr } = await this.db
+      .from(PFE_ATTEMPTS)
+      .update({ status: 'enrolled', liveness_verified: true, version: row.version + 1 })
+      .eq('id', row.id)
+      .eq('version', row.version)
+      .eq('status', 'checking')
+      .eq('purpose', 'enroll')
+      .gt('expires_at', nowIso)
+      .select('id')
+      .maybeSingle()
+    this.check(attErr)
+    if (!attData) return false
+
+    const { data: cardData, error: cardErr } = await this.db
+      .from(PFE_CARDS)
+      .update({ model, face_ciphertext: encrypted, enrolled_at: nowIso, updated_at: nowIso })
+      .eq('id', row.card_id)
+      .eq('owner_id', row.owner_id)
+      .eq('active', true)
+      .is('face_ciphertext', null)
+      .select('id')
+      .maybeSingle()
+    this.check(cardErr)
+    this.rowsCache.delete(row.owner_id)
+    return Boolean(cardData)
+  }
+
+  async audit(owner: string): Promise<AuditItem[]> {
+    const { data, error } = await this.db
+      .from(PFE_ATTEMPTS)
+      .select('id,status,card_id,product_id,amount_dzd,liveness_verified,attempts_count,created_at,expires_at')
+      .eq('owner_id', owner)
+      .eq('purpose', 'checkout')
+      .order('created_at', { ascending: false })
+      .limit(24)
+    this.check(error)
+    return (data ?? []) as AuditItem[]
   }
 }

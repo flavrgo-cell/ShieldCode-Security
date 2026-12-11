@@ -17,7 +17,7 @@ export type Card = {
   operator?: string
   ccpMasked?: string
 }
-export type CardResult = { cards: Card[]; demo: boolean }
+export type CardResult = { cards: Card[]; demo: boolean; persistentBackend?: 'supabase' | 'local_file' | 'memory' }
 export type HistoryResult = { history: AuditItem[]; demo: boolean }
 export type CaptureSession = { state: 'capture'; id: string; token: string; actions: [Action, Action]; expiresAt: string;
   demo: boolean; captureUrl: string | null; amountDzd: number | null }
@@ -51,6 +51,7 @@ const messages: Record<string, readonly [string, string]> = {
   VERIFIER_UNAVAILABLE: ['خدمة التحقق غير متاحة. لم تُعتمد هذه المحاولة.', 'The verifier is unavailable. This attempt was not approved.'],
   CARD_NOT_AVAILABLE: ['هذه البطاقة غير متاحة لهذا الحساب.', 'This card is not available for this account.'],
   ENROLLMENT_REQUIRED: ['سجّل وجهك لهذه البطاقة قبل متابعة التحقق.', 'Enroll your face for this card before continuing.'],
+  CARD_DETAILS_MISMATCH: ['بيانات البطاقة غير مطابقة: تأكد من رقم البطاقة وتاريخ انتهاء الصلاحية (MM/YY) كما سُجّلا عند التحصين.', 'Card details mismatch: verify card number and expiry date (MM/YY) match your shielded card.'],
   ALREADY_ENROLLED: ['الوجه مسجّل لهذه البطاقة بالفعل. حدّث قائمة البطاقات.', 'A face is already enrolled. Refresh the card list.'],
   CONSENT_REQUIRED: ['تستلزم المتابعة موافقتك على معالجة بيانات الوجه.', 'Your consent to process face data is required.'],
   INVALID_STAMP: ['استخدم عبارة فريدة من 4 إلى 32 حرفًا أو رقمًا أو مسافة أو . أو - أو _.', 'Use 4 to 32 letters, digits, spaces, dots, hyphens or underscores.'],
@@ -110,4 +111,25 @@ export function useSecondsLeft(expiresAt: string | undefined) {
     return () => window.clearInterval(timer)
   }, [expiresAt])
   return expiresAt ? Math.max(0, Math.ceil((Date.parse(expiresAt) - Math.max(clock, Date.now())) / 1000)) || 0 : 0
+}
+
+async function sha256Client(input: string): Promise<string | undefined> {
+  if (typeof window === 'undefined' || !window.crypto?.subtle) return undefined
+  const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(input))
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+}
+
+/** One-way zero-exposure hash of a full 16-digit PAN (never leaves the browser in plaintext). */
+export function hashCardPan(digits16: string): Promise<string | undefined> {
+  if (!/^[0-9]{16}$/.test(digits16)) return Promise.resolve(undefined)
+  return sha256Client(`shieldcode:pan:v1:${digits16}`)
+}
+
+/** One-way zero-exposure hash binding card rail + last4 + expiry MM/YY consistently across Enrollment and Checkout. */
+export function hashCardExpiry(rail: 'edahabia' | 'cib', last4: string, expiryMmYy: string): Promise<string | undefined> {
+  const cleanExp = expiryMmYy.trim()
+  if (!/^[0-9]{4}$/.test(last4) || !/^(0[1-9]|1[0-2])\/\d{2}$/.test(cleanExp)) return Promise.resolve(undefined)
+  return sha256Client(`shieldcode:exp:v1:${rail}:${last4}:${cleanExp}`)
 }

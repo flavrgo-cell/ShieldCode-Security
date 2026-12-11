@@ -94,12 +94,12 @@ export const demoCapture: Capture = {
 type MailConfig = { mode: 'resend'; apiKey: string; from: string } | { mode: 'gmail'; user: string; password: string }
 export function getMailer(): Postman {
   const env = process.env
-  const resendKey = env.SHIELD_CHECKOUT_RESEND_KEY?.trim() || ''
-  const from = env.SHIELD_CHECKOUT_FROM?.trim() || ''
-  const user = env.SHIELD_CHECKOUT_GMAIL_USER?.trim() || ''
-  const password = env.SHIELD_CHECKOUT_GMAIL_APP_PASSWORD?.replace(/\s/g, '') || ''
+  const resendKey = env.SHIELD_CHECKOUT_RESEND_KEY?.trim() || env.RESEND_API_KEY?.trim() || ''
+  const from = env.SHIELD_CHECKOUT_FROM?.trim() || env.RESEND_FROM_EMAIL?.trim() || 'onboarding@resend.dev'
+  const user = env.SHIELD_CHECKOUT_GMAIL_USER?.trim() || env.GMAIL_USER?.trim() || ''
+  const password = (env.SHIELD_CHECKOUT_GMAIL_APP_PASSWORD || env.GMAIL_APP_PASSWORD || '').replace(/\s/g, '')
   let conf: MailConfig
-  if (/^re_[A-Za-z0-9_-]{20,}$/.test(resendKey) && EMAIL.test(from)) conf = { mode: 'resend', apiKey: resendKey, from }
+  if (/^re_[A-Za-z0-9_-]{16,}$/.test(resendKey) && EMAIL.test(from)) conf = { mode: 'resend', apiKey: resendKey, from }
   else if (EMAIL.test(user) && /^[a-z0-9]{16}$/i.test(password)) conf = { mode: 'gmail', user, password }
   else throw new BioError('DELIVERY_UNAVAILABLE', 503)
   async function send(to: string, subject: string, text: string, eventId: string): Promise<boolean> {

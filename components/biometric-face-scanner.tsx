@@ -55,45 +55,71 @@ type FaceApi = {
   }
 }
 
-const FACE_API_DIR = '/biometric-demo/face-api-1.7.15'
-const MP_BUNDLE = '/biometric-demo/mediapipe/vision_bundle.mjs'
-const MP_WASM_DIR = '/biometric-demo/mediapipe/wasm'
-const MP_TASK_MODEL = '/biometric-demo/mediapipe/face_landmarker.task'
+const LOCAL_FACE_API_DIR = '/biometric-demo/face-api-1.7.15'
+const CDN_FACE_API_DIR = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model'
+const CDN_FACE_API_SCRIPT = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js'
+const FACE_API_SRI = 'sha256-AWD3rzqMeM7ORcfsx2U4O610vs/UOLt4fN1iey1vLPY='
+
+const LOCAL_MP_BUNDLE = '/biometric-demo/mediapipe/vision_bundle.mjs'
+const LOCAL_MP_WASM = '/biometric-demo/mediapipe/wasm'
+const LOCAL_MP_TASK = '/biometric-demo/mediapipe/face_landmarker.task'
+
+const CDN_MP_BUNDLE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs'
+const CDN_MP_WASM = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/wasm'
+const CDN_MP_TASK =
+  'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'
 
 let faceApiPromise: Promise<FaceApi> | undefined
 let mediaPipePromise: Promise<MpLandmarker | null> | undefined
+
+async function injectScript(src: string): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const script = document.createElement('script')
+    const timeout = window.setTimeout(() => {
+      script.remove()
+      reject(new Error('assets'))
+    }, 20_000)
+    script.crossOrigin = 'anonymous'
+    script.integrity = FACE_API_SRI
+    script.src = src
+    script.onload = () => {
+      window.clearTimeout(timeout)
+      resolve()
+    }
+    script.onerror = () => {
+      window.clearTimeout(timeout)
+      script.remove()
+      reject(new Error('assets'))
+    }
+    document.head.appendChild(script)
+  })
+}
 
 function loadFaceApi(): Promise<FaceApi> {
   if (!faceApiPromise) {
     faceApiPromise = (async () => {
       const getApi = () => (window as Window & { faceapi?: FaceApi }).faceapi
+      let weightsDir = LOCAL_FACE_API_DIR
       if (!getApi()) {
-        await new Promise<void>((resolve, reject) => {
-          const script = document.createElement('script')
-          const timeout = window.setTimeout(() => {
-            script.remove()
-            reject(new Error('assets'))
-          }, 15_000)
-          script.integrity = 'sha256-AWD3rzqMeM7ORcfsx2U4O610vs/UOLt4fN1iey1vLPY='
-          script.src = `${FACE_API_DIR}/face-api.js`
-          script.onload = () => {
-            window.clearTimeout(timeout)
-            resolve()
-          }
-          script.onerror = () => {
-            window.clearTimeout(timeout)
-            script.remove()
-            reject(new Error('assets'))
-          }
-          document.head.appendChild(script)
-        })
+        try {
+          await injectScript(`${LOCAL_FACE_API_DIR}/face-api.js`)
+        } catch {
+          // Hosted deployments (e.g. Vercel) omit `/public/biometric-demo/`; verify same SRI on official CDN
+          weightsDir = CDN_FACE_API_DIR
+          await injectScript(CDN_FACE_API_SCRIPT)
+        }
+      } else {
+        const probe = await fetch(`${LOCAL_FACE_API_DIR}/tiny_face_detector_model-weights_manifest.json`, {
+          method: 'HEAD',
+        }).catch(() => null)
+        if (!probe?.ok) weightsDir = CDN_FACE_API_DIR
       }
       const api = getApi()
       if (!api?.nets?.faceLandmark68TinyNet) throw new Error('assets')
       await Promise.all([
-        api.nets.tinyFaceDetector.loadFromUri(FACE_API_DIR),
-        api.nets.faceLandmark68TinyNet.loadFromUri(FACE_API_DIR),
-        api.nets.faceRecognitionNet.loadFromUri(FACE_API_DIR),
+        api.nets.tinyFaceDetector.loadFromUri(weightsDir),
+        api.nets.faceLandmark68TinyNet.loadFromUri(weightsDir),
+        api.nets.faceRecognitionNet.loadFromUri(weightsDir),
       ])
       return api
     })().catch((err) => {
@@ -115,12 +141,21 @@ function loadMediaPipe(): Promise<MpLandmarker | null> {
         origError.apply(console, args)
       }
       try {
-        const mod = (await import(/* webpackIgnore: true */ MP_BUNDLE)) as MpModule
-        const vision = await mod.FilesetResolver.forVisionTasks(MP_WASM_DIR)
+        let mod: MpModule
+        let wasmDir = LOCAL_MP_WASM
+        let taskModel = LOCAL_MP_TASK
+        try {
+          mod = (await import(/* webpackIgnore: true */ LOCAL_MP_BUNDLE)) as MpModule
+        } catch {
+          mod = (await import(/* webpackIgnore: true */ CDN_MP_BUNDLE)) as MpModule
+          wasmDir = CDN_MP_WASM
+          taskModel = CDN_MP_TASK
+        }
+        const vision = await mod.FilesetResolver.forVisionTasks(wasmDir)
         for (const delegate of ['GPU', 'CPU'] as const) {
           try {
             return await mod.FaceLandmarker.createFromOptions(vision, {
-              baseOptions: { modelAssetPath: MP_TASK_MODEL, delegate },
+              baseOptions: { modelAssetPath: taskModel, delegate },
               runningMode: 'VIDEO',
               numFaces: 2,
               minFaceDetectionConfidence: 0.5,

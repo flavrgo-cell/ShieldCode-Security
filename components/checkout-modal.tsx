@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   CreditCard,
   ExternalLink,
+  Landmark,
   Lock,
   Mail,
   MapPin,
@@ -21,11 +22,13 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } fr
 import { useI18n } from '@/lib/i18n'
 import { formatDzd } from '@/lib/currency'
 import { STORE_MERCHANT } from '@/lib/store-products'
-import { normalizeDigits } from '@/lib/edahabia'
+import { EDAHABIA_BIN_PREFIX, normalizeDigits, passesLuhn } from '@/lib/edahabia'
 import {
   BIO_API,
   BioIssue,
   bioFetch,
+  hashCardExpiry,
+  hashCardPan,
   issueText,
   useBioAction,
   useSecondsLeft,
@@ -69,36 +72,38 @@ const WILAYAS_AR = [
 
 const copy = {
   ar: {
-    title: 'إتمام الطلب والدفع الإلكتروني',
-    subtitle: 'متجر خارجي مستقل — أدخل بيانات التوصيل وبيانات بطاقة الدفع لإتمام الشراء.',
+    title: 'إتمام الطلب وبوابة الدفع (بريد الجزائر / SATIM)',
+    subtitle: 'متجر خارجي مستقل — أدخل بيانات التوصيل ثم أدخل بيانات بطاقتك في بوابة الدفع الرسمية.',
     customerName: 'الاسم الكامل للمستلم',
     customerPlaceholder: 'مثال: هشام بن شيخ',
     wilayaLabel: 'ولاية التوصيل',
-    railLabel: 'نوع بطاقة الدفع',
+    gatewayHeaderEdahabia: 'بوابة الدفع الإلكتروني · بريد الجزائر الذهبية (e-Pay Algérie Poste)',
+    gatewayHeaderCib: 'بوابة الدفع البنكي · ساتيم الجزائر (CIB SATIM)',
+    railLabel: 'وسيلة الدفع الإلكتروني',
     railEdahabia: 'البطاقة الذهبية (Edahabia)',
     railCib: 'البطاقة البنكية (CIB)',
-    cardNumberLabel: 'رقم البطاقة (16 رقماً)',
+    cardNumberLabel: 'رقم البطاقة الكامل (16 رقماً — يبدأ بـ 6280 للذهبية)',
     cardNumberPlaceholderEdahabia: '6280 0014 8821 4824',
     cardNumberPlaceholderCib: '5022 0014 8821 9042',
-    cardNumberHint: 'لا يحفظ المتجر بيانات بطاقتك — يتم توجيهك آلياً لبوابة حماية المصرف (ShieldCode 3D-Secure).',
-    cardNumberErr: 'أدخل رقم البطاقة كاملاً من 16 رقماً (يبدأ بـ 6280 للبطاقة الذهبية).',
-    expiryLabel: 'تاريخ الانتهاء',
-    cvvLabel: 'رمز CVV2',
-    cardHolderLabel: 'اسم حامل البطاقة (اختياري)',
-    cardHolderPlaceholder: 'كما هو مطبوع على البطاقة',
-    payBtn: 'الدفع وتأكيد الطلب الآن',
-    opening: 'جارٍ الاتصال ببوابة المصرف (ShieldCode 3D-Secure)…',
-    notShieldedTitle: 'هذه البطاقة غير محصّنة بعد في درع ShieldCode',
+    cardNumberHint: 'المتجر أعمى ولا يحفظ بطاقتك — يتحقق مصرفك (ShieldCode 3D-Secure) من تطابق الرقم، الصلاحية، والوجه الحي.',
+    cardNumberErr: 'أدخل 16 رقماً صحيحاً (تبدأ بطاقة الذهبية بـ 6280 وتخضع لفحص Luhn).',
+    expiryLabel: 'انتهاء الصلاحية (MM/YY)',
+    cvvLabel: 'رمز التحقق CCV2 / CVV2',
+    cardHolderLabel: 'اسم حامل البطاقة (كما هو مطبوع عليها)',
+    cardHolderPlaceholder: 'مثال: هشام بن شيخ',
+    payBtn: 'تأكيد الدفع عبر بوابة المصرف',
+    opening: 'جارٍ التحقق لدى بوابة المصرف (ShieldCode 3D-Secure)…',
+    notShieldedTitle: 'لم يُعثر على بطاقة محصّنة بهذه الأرقام',
     notShieldedDesc:
-      'لم نعثر على بصمة وجه مسجّلة لبطاقة بهذه الأرقام. قم بتحصين بطاقتك أولاً في بوابة «درع البطاقة الذهبية» ثم أعد المحاولة.',
+      'أرقام البطاقة المدخلة غير مرتبطة بدرع الوجه في خزنة المصرف. حصّن بطاقتك أولاً من صفحة «درع البطاقة الذهبية» ثم أعد الدفع.',
     setupCardBtn: 'تحصين البطاقة الذهبية الآن',
     shieldBanner:
-      'تم رصد أن هذه البطاقة محصّنة بدرع ShieldCode — يلزم تأكيد هويتك بالوجه الحي (Face ID) لدى المصرف قبل إصدار أي رمز OTP.',
+      'تم رصد أن هذه البطاقة محصّنة بدرع ShieldCode — يُلزم المصرف تأكيد هويتك بالوجه الحي (Face ID) قبل إرسال أي رمز OTP.',
     retry: 'تعذّر تأكيد التطابق بسبب الإضاءة أو الحركة. يمكنك إعادة المسح مرة واحدة لإكمال طلبك.',
     rescan: 'إعادة المسح الآن',
     blockedTitle: 'تم إيقاف عملية الدفع — انتحال محتمل!',
     blocked:
-      'بصمة الوجه الحي لا تطابق صاحب البطاقة المسجّل! لم يُصدر أو يُرسل أي رمز OTP، وتم إرسال تنبيه اختراق فوري لصاحب البطاقة.',
+      'حتى لو امتلك المهاجم أرقام البطاقة وتاريخ الصلاحية وCVV2، لا تطابق بصمة الوجه صاحب البطاقة! لم يُصدر أي رمز OTP، وأُرسل تنبيه فوري لصاحب البطاقة.',
     code: 'أدخل رمز تأكيد الدفع المرسل لبريد صاحب البطاقة (6 أرقام)',
     next: 'تأكيد وإتمام الشراء',
     checking: 'جارٍ التحقق من الرمز…',
@@ -120,36 +125,38 @@ const copy = {
     steps: ['بيانات البطاقة', 'درع الوجه', 'رمز OTP', 'تم الطلب'],
   },
   en: {
-    title: 'Checkout & Card Payment',
-    subtitle: 'Independent external merchant — enter your shipping and payment card details to complete your order.',
+    title: 'Checkout & Payment Gateway (Algérie Poste / SATIM)',
+    subtitle: 'Independent external merchant — enter shipping info and card details in the official payment gateway.',
     customerName: 'Recipient full name',
     customerPlaceholder: 'e.g. Hichem Benchikh',
     wilayaLabel: 'Delivery wilaya',
-    railLabel: 'Card Network',
+    gatewayHeaderEdahabia: 'Official Payment Portal · Algérie Poste Edahabia',
+    gatewayHeaderCib: 'Interbank Payment Portal · SATIM CIB',
+    railLabel: 'Payment Card Network',
     railEdahabia: 'Edahabia (Algérie Poste)',
     railCib: 'CIB (SATIM)',
-    cardNumberLabel: 'Card Number (16 digits)',
+    cardNumberLabel: 'Full Card Number (16 digits — starts with 6280)',
     cardNumberPlaceholderEdahabia: '6280 0014 8821 4824',
     cardNumberPlaceholderCib: '5022 0014 8821 9042',
-    cardNumberHint: 'This store never stores your card details — verified directly through ShieldCode 3D-Secure.',
-    cardNumberErr: 'Enter a valid 16-digit card number (starting with 6280 for Edahabia).',
-    expiryLabel: 'Expiry',
-    cvvLabel: 'CVV2',
-    cardHolderLabel: 'Name on Card (optional)',
-    cardHolderPlaceholder: 'As printed on card',
-    payBtn: 'Pay & Place Order',
-    opening: 'Contacting card issuer (ShieldCode 3D-Secure)…',
-    notShieldedTitle: 'Card not enrolled in ShieldCode Face Shield',
+    cardNumberHint: 'The store never stores card details — your issuer checks PAN, expiry date, and live 3D Face ID.',
+    cardNumberErr: 'Enter a valid 16-digit card number (Edahabia starts with 6280 and passes Luhn check).',
+    expiryLabel: 'Expiry (MM/YY)',
+    cvvLabel: 'CCV2 / CVV2',
+    cardHolderLabel: 'Name on Card (as printed on card)',
+    cardHolderPlaceholder: 'e.g. Hichem Benchikh',
+    payBtn: 'Authorize Payment via Issuer',
+    opening: 'Verifying card with issuer (ShieldCode 3D-Secure)…',
+    notShieldedTitle: 'No shielded card matched these digits',
     notShieldedDesc:
-      'No biometric face shield matches these card details yet. Shield your card first in the Edahabia Card Shield portal.',
+      'These card details are not bound to a biometric face shield yet. Shield your card first in the Edahabia portal.',
     setupCardBtn: 'Shield Card Now',
     shieldBanner:
-      'This card is protected by ShieldCode — live 3D Face ID verification is required by the card issuer before dispatching any OTP.',
+      'Cardholder biometric shield detected — your issuer requires live 3D Face ID confirmation before issuing any OTP.',
     retry: 'Could not confirm the match due to light or movement. You have one retry for this order.',
     rescan: 'Scan again',
-    blockedTitle: 'Payment Blocked — Cardholder Mismatch!',
+    blockedTitle: 'Payment Blocked — Fraud Attempt Stopped!',
     blocked:
-      'Live face does not match the registered card owner! No OTP code was issued and an instant breach alert was sent to the cardholder.',
+      'Even with valid PAN, expiry, and CVV2, the live face does not match the registered card owner! No OTP was issued and a security alert was dispatched.',
     code: 'Enter 6-digit payment OTP sent to cardholder email',
     next: 'Confirm & Place Order',
     checking: 'Verifying code…',
@@ -183,21 +190,13 @@ function formatExpiry(raw: string): string {
   return `${d.slice(0, 2)}/${d.slice(2)}`
 }
 
-async function sha256Pan(digits: string): Promise<string | undefined> {
-  if (!/^[0-9]{16}$/.test(digits) || typeof window === 'undefined' || !window.crypto?.subtle) return undefined
-  const buf = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(`shieldcode:pan:v1:${digits}`))
-  return Array.from(new Uint8Array(buf))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('')
-}
-
 export function CheckoutModal({ product, onClose }: { product: Product; onClose: () => void }) {
   const { locale, dir } = useI18n()
   const isAr = locale === 'ar'
   const t = isAr ? copy.ar : copy.en
   const action = useBioAction()
 
-  // Blind merchant form state — store has ZERO access to user's saved bank cards!
+  // Blind external merchant form — store has ZERO pre-access to user's saved bank cards!
   const [customerName, setCustomerName] = useState('')
   const [wilaya, setWilaya] = useState<string>(WILAYAS_AR[0])
   const [rail, setRail] = useState<CardRail>('edahabia')
@@ -214,10 +213,12 @@ export function CheckoutModal({ product, onClose }: { product: Product; onClose:
 
   const rawDigits = normalizeDigits(cardNumber)
   const validPan =
-    rawDigits.length === 16 && (rail !== 'edahabia' || rawDigits.startsWith('6280'))
+    rawDigits.length === 16 &&
+    (rail !== 'edahabia' || (rawDigits.startsWith(EDAHABIA_BIN_PREFIX) && passesLuhn(rawDigits)))
   const validExpiry = /^(0[1-9]|1[0-2])\/\d{2}$/.test(expiry)
   const validCvv = /^[0-9]{3}$/.test(cvv)
-  const canPay = customerName.trim().length >= 2 && validPan && validExpiry && validCvv
+  const validHolder = cardHolder.trim().length >= 3
+  const canPay = customerName.trim().length >= 2 && validPan && validExpiry && validCvv && validHolder
 
   const ttl = useSecondsLeft(phase.kind === 'otp' ? phase.session.expiresAt : undefined)
   const activeStep =
@@ -243,13 +244,17 @@ export function CheckoutModal({ product, onClose }: { product: Product; onClose:
     setNotShieldedLast4(null)
     return action.run(async (signal) => {
       const last4 = rawDigits.slice(-4)
-      const panHash = rawDigits.length === 16 ? await sha256Pan(rawDigits) : undefined
+      const [panHash, expiryHash] = await Promise.all([
+        hashCardPan(rawDigits),
+        hashCardExpiry(rail, last4, expiry),
+      ])
       try {
         const session = await bioFetch<CaptureSession>('/api/checkout', signal, {
           productId: product.id,
           rail,
           last4,
           ...(panHash ? { panHash } : {}),
+          ...(expiryHash ? { expiryHash } : {}),
           ...(retryOf ? { retryOf } : {}),
         })
         if (session.state !== 'capture') throw new BioIssue('UNAVAILABLE')
@@ -327,11 +332,11 @@ export function CheckoutModal({ product, onClose }: { product: Product; onClose:
         onEscapeKeyDown={(e) => {
           if (isScanning) e.preventDefault()
         }}
-        className="max-h-[min(92dvh,56rem)] overflow-y-auto motion-reduce:animate-none"
+        className="max-h-[min(92dvh,58rem)] overflow-y-auto motion-reduce:animate-none"
       >
         <header className="flex items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
-            <DialogTitle className="flex items-center gap-2 text-lg font-extrabold">
+            <DialogTitle className="flex items-center gap-2 text-base sm:text-lg font-extrabold">
               <ShoppingBag className="size-5 shrink-0 text-primary" aria-hidden="true" />
               {t.title}
             </DialogTitle>
@@ -381,7 +386,7 @@ export function CheckoutModal({ product, onClose }: { product: Product; onClose:
           ))}
         </ol>
 
-        {/* STEP 1: Blind External Store Payment Form (Customer Types Card Info!) */}
+        {/* STEP 1: Blind External Store + Algérie Poste / SATIM Payment Form */}
         {phase.kind === 'choose' && (
           <form
             className="space-y-3.5"
@@ -390,7 +395,7 @@ export function CheckoutModal({ product, onClose }: { product: Product; onClose:
               void startCheckout()
             }}
           >
-            {/* Delivery details */}
+            {/* Shipping details */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="grid gap-1 text-xs font-bold">
                 <span className="inline-flex items-center gap-1.5">
@@ -426,9 +431,17 @@ export function CheckoutModal({ product, onClose }: { product: Product; onClose:
               </label>
             </div>
 
-            {/* Card Network Selector */}
-            <div className="space-y-1.5">
-              <span className="block text-xs font-bold">{t.railLabel}</span>
+            {/* Official Algérie Poste / SATIM Payment Frame */}
+            <div className="rounded-2xl border border-amber-500/35 bg-gradient-to-b from-amber-500/[0.06] to-background p-3.5 space-y-3">
+              <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-amber-700 dark:text-amber-300">
+                  <Landmark className="size-3.5 shrink-0" />
+                  {rail === 'edahabia' ? t.gatewayHeaderEdahabia : t.gatewayHeaderCib}
+                </span>
+                <Lock className="size-3.5 text-emerald-600 shrink-0" />
+              </div>
+
+              {/* Card Network Selector */}
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
@@ -437,9 +450,9 @@ export function CheckoutModal({ product, onClose }: { product: Product; onClose:
                     setNotShieldedLast4(null)
                     action.clear()
                   }}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-extrabold transition-all ${
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition-all ${
                     rail === 'edahabia'
-                      ? 'border-amber-500 bg-amber-500/12 text-foreground ring-1 ring-amber-500'
+                      ? 'border-amber-500 bg-amber-500/15 text-foreground ring-1 ring-amber-500'
                       : 'border-border bg-background text-muted-foreground hover:text-foreground'
                   }`}
                 >
@@ -453,9 +466,9 @@ export function CheckoutModal({ product, onClose }: { product: Product; onClose:
                     setNotShieldedLast4(null)
                     action.clear()
                   }}
-                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-extrabold transition-all ${
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-extrabold transition-all ${
                     rail === 'cib'
-                      ? 'border-sky-500 bg-sky-500/12 text-foreground ring-1 ring-sky-500'
+                      ? 'border-sky-500 bg-sky-500/15 text-foreground ring-1 ring-sky-500'
                       : 'border-border bg-background text-muted-foreground hover:text-foreground'
                   }`}
                 >
@@ -463,80 +476,13 @@ export function CheckoutModal({ product, onClose }: { product: Product; onClose:
                   <span className="truncate">{t.railCib}</span>
                 </button>
               </div>
-            </div>
 
-            {/* Card Number (Manual Entry — Blind Merchant!) */}
-            <label className="grid gap-1 text-xs font-bold">
-              <span className="inline-flex items-center gap-1.5">
-                <CreditCard className="size-3.5 text-primary" aria-hidden="true" />
-                {t.cardNumberLabel}
-              </span>
-              <input
-                type="text"
-                inputMode="numeric"
-                dir="ltr"
-                required
-                autoComplete="cc-number"
-                value={cardNumber}
-                onChange={(e) => {
-                  setCardNumber(formatSpaced16(e.target.value))
-                  setNotShieldedLast4(null)
-                  action.clear()
-                }}
-                placeholder={
-                  rail === 'edahabia' ? t.cardNumberPlaceholderEdahabia : t.cardNumberPlaceholderCib
-                }
-                className="w-full rounded-lg border bg-background px-3 py-2.5 font-mono text-base sm:text-sm tracking-wider focus-visible:outline-2 focus-visible:outline-primary"
-              />
-              {cardNumber.length > 0 && !validPan && (
-                <span className="text-[11px] font-semibold text-destructive">{t.cardNumberErr}</span>
-              )}
-            </label>
-
-            {/* Expiry + CVV2 + Cardholder Name */}
-            <div className="grid grid-cols-2 sm:grid-cols-12 gap-2.5">
-              <label className="sm:col-span-4 grid gap-1 text-xs font-bold">
-                <span className="inline-flex items-center gap-1">
-                  <Calendar className="size-3.5 text-primary" aria-hidden="true" />
-                  {t.expiryLabel}
-                </span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  dir="ltr"
-                  maxLength={5}
-                  required
-                  autoComplete="cc-exp"
-                  value={expiry}
-                  onChange={(e) => setExpiry(formatExpiry(e.target.value))}
-                  placeholder="09/28"
-                  className="w-full rounded-lg border bg-background px-3 py-2 text-center font-mono text-base sm:text-sm focus-visible:outline-2 focus-visible:outline-primary"
-                />
-              </label>
-
-              <label className="sm:col-span-3 grid gap-1 text-xs font-bold">
-                <span className="inline-flex items-center gap-1">
-                  <Lock className="size-3.5 text-primary" aria-hidden="true" />
-                  {t.cvvLabel}
-                </span>
-                <input
-                  type="password"
-                  inputMode="numeric"
-                  dir="ltr"
-                  maxLength={3}
-                  required
-                  autoComplete="cc-csc"
-                  value={cvv}
-                  onChange={(e) => setCvv(normalizeDigits(e.target.value).slice(0, 3))}
-                  placeholder="•••"
-                  className="w-full rounded-lg border bg-background px-3 py-2 text-center font-mono text-base sm:text-sm focus-visible:outline-2 focus-visible:outline-primary"
-                />
-              </label>
-
-              <label className="col-span-2 sm:col-span-5 grid gap-1 text-xs font-bold">
+              {/* Cardholder Name */}
+              <label className="grid gap-1 text-xs font-bold">
                 <span>{t.cardHolderLabel}</span>
                 <input
                   type="text"
+                  required
                   autoComplete="cc-name"
                   value={cardHolder}
                   onChange={(e) => setCardHolder(e.target.value)}
@@ -544,6 +490,78 @@ export function CheckoutModal({ product, onClose }: { product: Product; onClose:
                   className="w-full rounded-lg border bg-background px-3 py-2 text-base sm:text-sm focus-visible:outline-2 focus-visible:outline-primary"
                 />
               </label>
+
+              {/* Card Number (Manual 16 Digits) */}
+              <label className="grid gap-1 text-xs font-bold">
+                <span className="inline-flex items-center gap-1.5">
+                  <CreditCard className="size-3.5 text-primary" aria-hidden="true" />
+                  {t.cardNumberLabel}
+                </span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  dir="ltr"
+                  required
+                  autoComplete="cc-number"
+                  value={cardNumber}
+                  onChange={(e) => {
+                    setCardNumber(formatSpaced16(e.target.value))
+                    setNotShieldedLast4(null)
+                    action.clear()
+                  }}
+                  placeholder={
+                    rail === 'edahabia' ? t.cardNumberPlaceholderEdahabia : t.cardNumberPlaceholderCib
+                  }
+                  className="w-full rounded-lg border bg-background px-3 py-2.5 font-mono text-base sm:text-sm tracking-wider focus-visible:outline-2 focus-visible:outline-primary"
+                />
+                {cardNumber.length > 0 && !validPan && (
+                  <span className="text-[11px] font-semibold text-destructive">{t.cardNumberErr}</span>
+                )}
+              </label>
+
+              {/* Expiry + CCV2 */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="grid gap-1 text-xs font-bold">
+                  <span className="inline-flex items-center gap-1">
+                    <Calendar className="size-3.5 text-primary" aria-hidden="true" />
+                    {t.expiryLabel}
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    maxLength={5}
+                    required
+                    autoComplete="cc-exp"
+                    value={expiry}
+                    onChange={(e) => {
+                      setExpiry(formatExpiry(e.target.value))
+                      action.clear()
+                    }}
+                    placeholder="09/28"
+                    className="w-full rounded-lg border bg-background px-3 py-2 text-center font-mono text-base sm:text-sm focus-visible:outline-2 focus-visible:outline-primary"
+                  />
+                </label>
+
+                <label className="grid gap-1 text-xs font-bold">
+                  <span className="inline-flex items-center gap-1">
+                    <Lock className="size-3.5 text-primary" aria-hidden="true" />
+                    {t.cvvLabel}
+                  </span>
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    dir="ltr"
+                    maxLength={3}
+                    required
+                    autoComplete="cc-csc"
+                    value={cvv}
+                    onChange={(e) => setCvv(normalizeDigits(e.target.value).slice(0, 3))}
+                    placeholder="•••"
+                    className="w-full rounded-lg border bg-background px-3 py-2 text-center font-mono text-base sm:text-sm focus-visible:outline-2 focus-visible:outline-primary"
+                  />
+                </label>
+              </div>
             </div>
 
             <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
